@@ -32,11 +32,12 @@
 ;; An event to start a bulk simulation of monopoly games
 (re-frame/reg-fx
  :monopoly/simulation
- (fn [{:keys [num-games num-players safety-threshold started-event completion-event]}]
-   (let [num-players (or num-players 4)
+ (fn [{:keys [num-games players safety-threshold started-event completion-event]}]
+   (let [players (or players 4)
          safety-threshold (or safety-threshold 1000)
+         ;; players is a count or a vector of profile ids (one per seat)
          output-ch (core-sim/run-simulation num-games
-                                            num-players
+                                            players
                                             safety-threshold)]
      ;; Dispatch to save the channel
      (when started-event
@@ -60,8 +61,8 @@
 ;; Custom player simulation effect
 (re-frame/reg-fx
  :monopoly/custom-player-simulation
- (fn [{:keys [num-games num-players safety-threshold player-code started-event completion-event]}]
-   (let [num-players (or num-players 4)
+ (fn [{:keys [num-games opponents safety-threshold player-code started-event completion-event]}]
+   (let [opponents (or opponents [:dumb :dumb :dumb])
          safety-threshold (or safety-threshold 1000)]
      (println "Starting custom player simulation with code...")
 
@@ -79,7 +80,7 @@
              (try
                (println "Running game" (inc i) "of" num-games)
                (let [_          (println "Calling run-custom-game...")
-                     game-state (player-eval/run-custom-game player-fn num-players safety-threshold)
+                     game-state (player-eval/run-custom-game player-fn opponents safety-threshold)
                      _          (println "Game completed, analyzing...")
                      analysis   (core-sim/analyze-game-outcome game-state)
                      ;; Enhance analysis with custom player tracking

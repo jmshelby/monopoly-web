@@ -116,3 +116,8 @@
  ::player-lab-num-games
  (fn [db _]
    (get-in db [:player-lab :num-games])))
+
+(re-frame/reg-sub
+ ::lab-opponents
+ (fn [db _]
+   (get-in db [:player-lab :opponents])))

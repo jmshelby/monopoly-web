@@ -8,6 +8,7 @@
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly.analysis :as analysis]
+   [jmshelby.monopoly.players.registry :as registry]
    [reagent.dom :as rdom]
    ["@codemirror/state" :refer [EditorState]]
    ["@codemirror/view" :refer [EditorView lineNumbers keymap highlightActiveLine]]
@@ -66,16 +67,59 @@
               :on-click #(re-frame/dispatch [::events/navigate :player-lab])}
      "Player Lab"]]])
 
+;; ----- Player profiles -------------------
+
+(defn profile-label
+  "Display name for a profile id, e.g. :railroad-baron -> \"Railroad Baron\""
+  [profile]
+  (or (:label (registry/by-id profile))
+      (when (= :custom profile) "Custom")
+      (some-> profile name)))
+
+(defn player-label
+  "\"Player A (Shark)\" for a game-state player"
+  [player]
+  (str "Player " (:id player)
+       (when-let [label (profile-label (:profile player))]
+         (str " (" label ")"))))
+
+(defn profile-select
+  "Dropdown of the built-in player profiles"
+  [{:keys [value on-change disabled]}]
+  [:select {:value     (name value)
+            :disabled  disabled
+            :on-change #(on-change (keyword (.. % -target -value)))}
+   (for [{:keys [id label difficulty]} registry/profiles]
+     [:option {:key id :value (name id)}
+      (str label " (" (name difficulty) ")")])])
+
 (defn simple-setup-panel []
-  (let [mode (re-frame/subscribe [::subs/game-mode])]
+  (let [mode (re-frame/subscribe [::subs/game-mode])
+        players (re-frame/subscribe [::subs/players])]
     [:div {:style {:padding "2em"}}
      [:h1 "Setup Game"]
      [:div
       [:h3 "Players"]
-      [:p "Player 1: Dumb v1"]
-      [:p "Player 2: Dumb v1"]
-      [:p "Player 3: Dumb v1"]
-      [:p "Player 4: Dumb v1"]]
+      (doall
+       (for [[idx {:keys [profile]}] (map-indexed vector @players)]
+         [:div {:key idx :style {:margin-bottom "1em"}}
+          [:label {:style {:display "inline-block" :width "6em"}}
+           (str "Player " (inc idx) ": ")]
+          [profile-select {:value     profile
+                           :on-change #(re-frame/dispatch [::events/set-player-profile idx %])}]
+          (when (> (count @players) events/min-players)
+            [:button {:class "btn-secondary"
+                      :style {:margin-left "0.5em"}
+                      :title "Remove this player"
+                      :on-click #(re-frame/dispatch [::events/remove-player idx])}
+             "✕"])
+          [:div {:style {:font-size "0.85em" :color "#888" :margin-left "6em"}}
+           (:description (registry/by-id profile))]]))
+      (when (< (count @players) events/max-players)
+        [:button {:class "btn-secondary"
+                  :style {:margin-bottom "1em"}
+                  :on-click #(re-frame/dispatch [::events/add-player])}
+         "+ Add Player"])]
      [:div
       [:button {:class "btn-secondary"
                 :style {:margin-right "1em"}
@@ -145,7 +189,7 @@
              [:strong "📊 GAME OVERVIEW"] [:br]
              (str "   Status: " (name (:status @game-state))) [:br]
              (when winner
-               (str "   🏆 Winner: Player " (:id winner))) [:br]
+               (str "   🏆 Winner: " (player-label winner))) [:br]
              (str "   Total Transactions: " (count transactions)) [:br]]
 
             ;; Players
@@ -175,7 +219,7 @@
              [:strong "🎯 PLAYER OUTCOMES"] [:br]
              (for [player players]
                [:div {:key (:id player)}
-                (str "   Player " (:id player) " (" (name (:status player)) "): $"
+                (str "   " (player-label player) " (" (name (:status player)) "): $"
                      (:cash player) " cash, " (count (:properties player)) " properties") [:br]])]
 
             ;; Auctions (if any)
@@ -198,12 +242,16 @@
                [:strong "💸 BANKRUPTCIES"] [:br]
                (for [player bankrupt-players]
                  [:div {:key (:id player)}
-                  (str "   Player " (:id player) " went bankrupt") [:br]])])
+                  (str "   " (player-label player) " went bankrupt") [:br]])])
 
             ;; Game Health
             [:div
-             (if (and (:exception @game-state) (:failsafe-stop @game-state))
-               [:span {:style {:color "red"}} "❌ Game ended with issues"]
+             (cond
+               (:exception @game-state)
+               [:span {:style {:color "red"}} "❌ Game ended with an exception"]
+               (:failsafe-stop @game-state)
+               [:span {:style {:color "orange"}} "⏱ Stopped by failsafe (no winner)"]
+               :else
                [:span {:style {:color "green"}} "✅ Game completed normally"])]])
          [:p "No game loaded"])]]
 
@@ -287,7 +335,8 @@
         progress (re-frame/subscribe [::subs/player-lab-progress])
         total-games (re-frame/subscribe [::subs/player-lab-total])
         stats (re-frame/subscribe [::subs/player-lab-stats])
-        num-games (re-frame/subscribe [::subs/player-lab-num-games])]
+        num-games (re-frame/subscribe [::subs/player-lab-num-games])
+        opponents (re-frame/subscribe [::subs/lab-opponents])]
     (r/with-let [!editor-view (r/atom nil)
                  get-editor-content (fn []
                                      (when-let [view @!editor-view]
@@ -333,6 +382,16 @@
 
        ;; Right Panel: Stats/Results
        [:div.player-lab-right-panel
+        [:h3 "Opponents"]
+        [:div {:style {:margin-bottom "1.5em"}}
+         (doall
+          (for [[idx profile] (map-indexed vector @opponents)]
+            [:div {:key idx :style {:margin-bottom "0.5em"}}
+             [:label {:style {:display "inline-block" :width "7em"}}
+              (str "Opponent " (inc idx) ": ")]
+             [profile-select {:value     profile
+                              :disabled  @running?
+                              :on-change #(re-frame/dispatch [::events/set-lab-opponent idx %])}]]))]
         [:h3 "Simulation Results"]
 
         ;; Progress section
@@ -363,7 +422,9 @@
                [:p [:strong "Win Rate: "]
                 (str (:custom-player-wins @stats) " / " (:custom-player-games @stats)
                      " (" (.toFixed (:custom-player-win-percentage @stats) 1) "%)")]
-               [:p [:strong "Expected (baseline): "] "25.0% (1 in 4 players)"]
+               [:p [:strong "Expected (baseline): "]
+                (str (.toFixed (:custom-player-expected-percentage @stats) 1)
+                     "% (1 in " (:custom-player-player-count @stats) " players)")]
                [:p [:strong "Performance Ratio: "]
                 [:span {:style {:color (if (>= (:custom-player-performance-ratio @stats) 1.0)
                                         "#4ade80"  ; green if better
