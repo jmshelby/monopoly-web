@@ -246,8 +246,12 @@
 
             ;; Game Health
             [:div
-             (if (and (:exception @game-state) (:failsafe-stop @game-state))
-               [:span {:style {:color "red"}} "❌ Game ended with issues"]
+             (cond
+               (:exception @game-state)
+               [:span {:style {:color "red"}} "❌ Game ended with an exception"]
+               (:failsafe-stop @game-state)
+               [:span {:style {:color "orange"}} "⏱ Stopped by failsafe (no winner)"]
+               :else
                [:span {:style {:color "green"}} "✅ Game completed normally"])]])
          [:p "No game loaded"])]]
 
