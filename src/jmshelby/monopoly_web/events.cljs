@@ -33,6 +33,38 @@
  (fn [db [_ players]]
    (assoc-in db [:game-setup :players] players)))
 
+(def min-players 2)
+(def max-players 6)
+
+(re-frame/reg-event-db
+ ::set-player-profile
+ (fn [db [_ idx profile]]
+   (assoc-in db [:game-setup :players idx :profile] profile)))
+
+(re-frame/reg-event-db
+ ::add-player
+ (fn [db _]
+   (update-in db [:game-setup :players]
+              #(if (< (count %) max-players)
+                 (conj (vec %) {:profile :dumb})
+                 %))))
+
+(re-frame/reg-event-db
+ ::remove-player
+ (fn [db [_ idx]]
+   (update-in db [:game-setup :players]
+              #(if (> (count %) min-players)
+                 (vec (concat (subvec (vec %) 0 idx) (subvec (vec %) (inc idx))))
+                 %))))
+
+(defn- setup-profiles
+  "Profile id per seat from the setup screen (4 dumb players if unset)"
+  [db]
+  (let [players (get-in db [:game-setup :players])]
+    (if (seq players)
+      (mapv :profile players)
+      [:dumb :dumb :dumb :dumb])))
+
 ;; Single game events 
 (re-frame/reg-event-db
  ::set-single-game-state
@@ -42,10 +74,8 @@
 (re-frame/reg-event-db
  ::start-single-game
  (fn [db _]
-   (let [players (get-in db [:game-setup :players])
-         player-count (if (and players (seq players))
-                        (count players)
-                        4)
+   (let [profiles (setup-profiles db)
+         player-count (count profiles)
          initial-log [(str "Starting complete monopoly game with " player-count " players...")
                       "Running game simulation..."]]
      (-> db
@@ -57,7 +87,7 @@
      (js/setTimeout
        (fn []
          (try
-           (let [final-game-state (monopoly-core/rand-game-end-state player-count)
+           (let [final-game-state (monopoly-core/rand-game-end-state profiles)
                  winner-id (when (= 1 (->> (:players final-game-state)
                                            (filter #(= :playing (:status %)))
                                            count))
@@ -167,10 +197,7 @@
  ::start-bulk-simulation
  (fn [{:keys [db]} _]
    (let [num-games (get-in db [:bulk-simulation :config :games] 100)
-         players (get-in db [:game-setup :players])
-         player-count (if (and players (seq players))
-                        (count players)
-                        4)]
+         profiles (setup-profiles db)]
 
      {;; Reset the various status attributes
       :db (-> db
@@ -181,7 +208,7 @@
               (assoc-in [:bulk-simulation :results] []))
       ;; Start up a bulk monopoly simulation run
       :monopoly/simulation {:num-games num-games
-                            :num-players player-count
+                            :players profiles
                             :started-event ::bulk-sim-started
                             :completion-event ::bulk-sim-game-finished}})))
 
@@ -256,11 +283,16 @@
  (fn [db [_ num-games]]
    (assoc-in db [:player-lab :num-games] num-games)))
 
+(re-frame/reg-event-db
+ ::set-lab-opponent
+ (fn [db [_ idx profile]]
+   (assoc-in db [:player-lab :opponents idx] profile)))
+
 (re-frame/reg-event-fx
  ::run-player-lab-simulation
  (fn [{:keys [db]} [_ code]]
    (let [num-games (get-in db [:player-lab :num-games] 300)  ;; Get from db, default to 300
-         player-count 4] ;; Default to 4 players
+         opponents (get-in db [:player-lab :opponents] [:dumb :dumb :dumb])]
 
      ;; Store the code and start simulation with custom player code
      {;; Reset the various status attributes
@@ -273,7 +305,7 @@
               (assoc-in [:player-lab :results] []))
       ;; Use custom player simulation with evaluated code
       :monopoly/custom-player-simulation {:num-games num-games
-                                          :num-players player-count
+                                          :opponents opponents
                                           :player-code code
                                           :started-event ::player-lab-started
                                           :completion-event ::player-lab-game-finished}})))
@@ -292,7 +324,9 @@
 (defn calculate-custom-player-stats
   "Calculate statistics specific to custom player performance"
   [results]
-  (let [games-with-custom-player (->> results (filter :custom-player-id))
+  (let [player-count (or (some-> results first :seat-profiles count) 4)
+        expected (/ 100.0 player-count)
+        games-with-custom-player (->> results (filter :custom-player-id))
         custom-player-wins (->> games-with-custom-player (filter :custom-player-won))
         total-custom-games (count games-with-custom-player)
         custom-win-count (count custom-player-wins)
@@ -302,8 +336,9 @@
     {:custom-player-games total-custom-games
      :custom-player-wins custom-win-count
      :custom-player-win-percentage custom-win-percentage
-     :custom-player-expected-percentage 25.0  ; 1 in 4 players
-     :custom-player-performance-ratio (/ custom-win-percentage 25.0)}))
+     :custom-player-player-count player-count
+     :custom-player-expected-percentage expected
+     :custom-player-performance-ratio (/ custom-win-percentage expected)}))
 
 (re-frame/reg-event-fx
  ::player-lab-game-finished

@@ -4,11 +4,7 @@
    [clojure.set :as set]
    [clojure.string]
    [jmshelby.monopoly.util :as util]
-   [jmshelby.monopoly.core :as core]
-   [jmshelby.monopoly.definitions :as defs]
-   [jmshelby.monopoly.cards :as cards]
-   [jmshelby.monopoly.player :as player]
-   [jmshelby.monopoly.players.dumb :as dumb-player]))
+   [jmshelby.monopoly.core :as core]))
 
 ;; Create a SCI context with the namespaces needed by player code
 (defn create-sci-context []
@@ -100,47 +96,6 @@
     (fn [game-state player-id method params]
       (decide-fn game-state player-id method params))))
 
-;; Custom game initialization that supports custom player functions
-(defn init-game-state-with-custom-players
-  "Initialize a game state with custom player functions.
-   player-configs: vector of maps with :id and :function keys
-   If player-configs is a number, creates that many players with dumb-player logic."
-  [player-configs]
-  (let [;; Handle both number and player configs
-        players (if (number? player-configs)
-                  ;; If it's a number, create default players
-                  (->> (range 65 (+ player-configs 65))
-                       (map char)
-                       (map str)
-                       (map #(hash-map :id %
-                                      :function dumb-player/decide
-                                      :status :playing
-                                      :cash 1500
-                                      :cell-residency 0
-                                      :cards #{}
-                                      :properties {}))
-                       vec)
-                  ;; If it's player configs, use them
-                  (->> player-configs
-                       (map #(merge {:status :playing
-                                    :cash 1500
-                                    :cell-residency 0
-                                    :cards #{}
-                                    :properties {}}
-                                   %))
-                       vec))]
-    ;; Define initial game state (copied from core/init-game-state)
-    {:status       :playing
-     :players      players
-     :current-turn {:player     (-> players first :id)
-                    :dice-rolls []}
-     :board        defs/board
-     :card-queue   (cards/cards->deck-queues (:cards defs/board))
-     :transactions []
-     :functions    {:move-to-cell           core/move-to-cell
-                    :apply-dice-roll        core/apply-dice-roll
-                    :make-requisite-payment player/make-requisite-payment}}))
-
 ;; Run a game to completion from initial state (similar to rand-game-end-state)
 (defn- run-game-from-state
   "Run a game to completion from an initial state. Returns final game state."
@@ -181,38 +136,22 @@
 
 ;; Run a single game with custom player logic
 (defn run-custom-game
-  "Run a single game with 1 custom player vs 3 dumb players.
-   The custom player is placed in a random position each game.
+  "Run a single game with 1 custom player against the given opponents.
+   The custom player is placed in a random seat each game.
    custom-player-fn: the player decision function for the custom player
-   num-players: number of players (default 4, must be 4 for now)
+   opponents: vector of opponent profile ids (default 3 dumb players)
    safety-threshold: maximum iterations before stopping (default 2000)"
-  ([custom-player-fn] (run-custom-game custom-player-fn 4))
-  ([custom-player-fn num-players] (run-custom-game custom-player-fn num-players 2000))
-  ([custom-player-fn num-players safety-threshold]
-   (js/console.log "run-custom-game: Creating player configs...")
-   (let [;; Randomly choose which position (0-3) gets the custom player
-         custom-player-position (rand-int num-players)
-         _                      (js/console.log "Custom player position:" custom-player-position)
-         ;; Create player configs with custom player at random position, dumb players elsewhere
-         player-configs (->> (range 65 (+ num-players 65))
-                            (map char)
-                            (map str)
-                            (map-indexed (fn [idx player-id]
-                                          (hash-map :id player-id
-                                                   :function (if (= idx custom-player-position)
-                                                              custom-player-fn
-                                                              dumb-player/decide))))
-                            vec)
-         _              (js/console.log "run-custom-game: Initializing game state...")
-         ;; Initialize game state
-         initial-state  (init-game-state-with-custom-players player-configs)
+  ([custom-player-fn] (run-custom-game custom-player-fn [:dumb :dumb :dumb]))
+  ([custom-player-fn opponents] (run-custom-game custom-player-fn opponents 2000))
+  ([custom-player-fn opponents safety-threshold]
+   (let [opponents (vec opponents)
+         ;; Randomly choose which seat gets the custom player
+         custom-player-position (rand-int (inc (count opponents)))
+         specs (vec (concat (subvec opponents 0 custom-player-position)
+                            [{:profile :custom :function custom-player-fn}]
+                            (subvec opponents custom-player-position)))
+         initial-state (core/init-game-state specs)
          ;; Track which player is the custom player
          custom-player-id (:id (nth (:players initial-state) custom-player-position))
-         _              (js/console.log "Custom player ID:" custom-player-id)
-         ;; Add custom player ID to game state for tracking
-         initial-state-with-custom (assoc initial-state :custom-player-id custom-player-id)
-         _              (js/console.log "run-custom-game: Running game to completion...")
-         ;; Run the game to completion
-         final-state    (run-game-from-state initial-state-with-custom safety-threshold)]
-     (js/console.log "run-custom-game: Game complete!")
-     final-state)))
+         initial-state-with-custom (assoc initial-state :custom-player-id custom-player-id)]
+     (run-game-from-state initial-state-with-custom safety-threshold))))
