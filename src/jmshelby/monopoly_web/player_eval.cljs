@@ -139,9 +139,9 @@
   "Run a single game with 1 custom player against the given opponents.
    The custom player is placed in a random seat each game.
    custom-player-fn: the player decision function for the custom player
-   opponents: vector of opponent profile ids (default 3 dumb players)
+   opponents: vector of opponent profile ids (default 3 steady players)
    safety-threshold: maximum iterations before stopping (default 2000)"
-  ([custom-player-fn] (run-custom-game custom-player-fn [:dumb :dumb :dumb]))
+  ([custom-player-fn] (run-custom-game custom-player-fn [:steady :steady :steady]))
   ([custom-player-fn opponents] (run-custom-game custom-player-fn opponents 2000))
   ([custom-player-fn opponents safety-threshold]
    (let [opponents (vec opponents)

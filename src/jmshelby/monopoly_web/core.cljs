@@ -62,7 +62,7 @@
 (re-frame/reg-fx
  :monopoly/custom-player-simulation
  (fn [{:keys [num-games opponents safety-threshold player-code started-event completion-event]}]
-   (let [opponents (or opponents [:dumb :dumb :dumb])
+   (let [opponents (or opponents [:steady :steady :steady])
          safety-threshold (or safety-threshold 1000)]
      (println "Starting custom player simulation with code...")
 
