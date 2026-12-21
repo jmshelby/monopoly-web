@@ -7,8 +7,8 @@
    ;; Game setup configuration
    :game-setup {:mode nil
                 ;; One entry per seat, profile ids from players.registry
-                :players [{:profile :dumb} {:profile :dumb}
-                          {:profile :dumb} {:profile :dumb}]}
+                :players [{:profile :steady} {:profile :steady}
+                          {:profile :steady} {:profile :steady}]}
 
    ;; Single game state and results
    :single-game {:state nil
@@ -26,7 +26,7 @@
    ;; Player lab state
    :player-lab {:num-games 300
                 ;; Profiles for the three seats facing the custom player
-                :opponents [:dumb :dumb :dumb]
+                :opponents [:steady :steady :steady]
                 :code nil
                 :running? false
                 :progress 0

@@ -46,7 +46,7 @@
  (fn [db _]
    (update-in db [:game-setup :players]
               #(if (< (count %) max-players)
-                 (conj (vec %) {:profile :dumb})
+                 (conj (vec %) {:profile :steady})
                  %))))
 
 (re-frame/reg-event-db
@@ -58,12 +58,12 @@
                  %))))
 
 (defn- setup-profiles
-  "Profile id per seat from the setup screen (4 dumb players if unset)"
+  "Profile id per seat from the setup screen (4 steady players if unset)"
   [db]
   (let [players (get-in db [:game-setup :players])]
     (if (seq players)
       (mapv :profile players)
-      [:dumb :dumb :dumb :dumb])))
+      [:steady :steady :steady :steady])))
 
 ;; Single game events 
 (re-frame/reg-event-db
@@ -292,7 +292,7 @@
  ::run-player-lab-simulation
  (fn [{:keys [db]} [_ code]]
    (let [num-games (get-in db [:player-lab :num-games] 300)  ;; Get from db, default to 300
-         opponents (get-in db [:player-lab :opponents] [:dumb :dumb :dumb])]
+         opponents (get-in db [:player-lab :opponents] [:steady :steady :steady])]
 
      ;; Store the code and start simulation with custom player code
      {;; Reset the various status attributes

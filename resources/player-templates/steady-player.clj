@@ -4,8 +4,8 @@
 
 ;; Right now, just the fn/methods that act as a player logic "function"
 
-;; For now we just have some dumb logic, to help
-;; develop and test the engine until it's done
+;; Based on the built-in steady profile: buys everything,
+;; builds as soon as it can, and makes simple monopoly trades
 
 (defn- percent-props-owned
   [game-state]
@@ -162,7 +162,7 @@
   ;;       -> Make sure attempt offer has never been made before,
   ;;          from transaction history
   [game-state player]
-  ;; Very dumb initial logic
+  ;; Simple initial logic
   ;;  NOTE: no cash or jail free cards involved yet
   (let [;; Get a possible single desired property
         target-prop (->> (find-desired-properties game-state player)
@@ -296,7 +296,7 @@
            (<= 1.5 gain) :accept
            :else         :decline))}
 
-      ;; Dumb, always buy a property if we can,
+      ;; Always buy a property if we can,
       ;; we won't be called unless we can afford it
       ;; TODO - maybe keep _some_ money minimum?
       :property-option {:action :buy}
@@ -352,7 +352,7 @@
           {:action :jail/roll}
 
           ;; Next, if we can buy a house,
-          ;; and have more than $40 left (yes very dumb, and arbitrary)
+          ;; and have more than $40 left (arbitrary)
           (and house-candidates
                (> cash 40))
           {:action :buy-house

@@ -377,7 +377,7 @@
         ;; Code Editor Area
         [:div.player-lab-editor-area
          [:h4 "Code:"]
-         [clojure-editor {:value templates/dumb-player-template
+         [clojure-editor {:value templates/steady-player-template
                          :view-atom !editor-view}]]]
 
        ;; Right Panel: Stats/Results
