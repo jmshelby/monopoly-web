@@ -4,6 +4,7 @@
   (:require
     [spade.core   :refer [defglobal defclass]]
     [garden.units :refer [deg px]]
+    [garden.stylesheet :refer [at-media]]
     [garden.color :refer [rgba]]))
 
 (defcssfn linear-gradient
@@ -20,8 +21,7 @@
     :font-weight      "normal !important"
     :font-size        "13pt !important"
     :margin           "0 !important"
-    :padding          "0 !important"
-    :min-width        "60em"}]
+    :padding          "0 !important"}]
 
   [:html
    {:background-color "#0f0f23 !important"}]
@@ -122,6 +122,38 @@
     :overflow "auto"
     :white-space "pre-wrap"}]
 
+  [:pre :.code-block
+   {:max-width  "100%"
+    :overflow-x "auto"}]
+
+  [:select
+   {:max-width "100%"}]
+
+  ;; Page layout helpers
+  [:.page
+   {:padding "2em"}]
+
+  [:.button-row
+   {:display   "flex"
+    :flex-wrap "wrap"
+    :gap       "0.5em 1em"}]
+
+  [:.player-row
+   {:display     "flex"
+    :flex-wrap   "wrap"
+    :align-items "center"
+    :row-gap     "0.5em"}
+   [:button
+    {:margin-left "0.5em"}]]
+
+  [:.player-row-label
+   {:width       "6em"
+    :flex-shrink "0"
+    :margin      "0"}]
+
+  [:.player-desc
+   {:margin-left "6em"}]
+
   [:.highlight
    {:color "#ffff66"
     :background-color "transparent"}]
@@ -146,6 +178,7 @@
 
   [:.player-lab-buttons
    {:display "flex"
+    :flex-wrap "wrap"
     :gap "1em"}]
 
   [:.player-lab-editor-area
@@ -179,7 +212,40 @@
     :color "#666666"
     :background-color "#10101a"}
    [:p
-    {:margin "0.5em 0"}]])
+    {:margin "0.5em 0"}]]
+
+  ;; Narrow screens (phones)
+  (at-media {:max-width "700px"}
+    ["*" "*::before" "*::after"
+     {:box-sizing "border-box"}]
+    [:body
+     {:font-size "11pt !important"}]
+    [:h1
+     {:font-size "1.6em"}]
+    [:button
+     {:white-space "normal"
+      :max-width   "100%"}]
+    [:.page
+     {:padding "1em"}]
+    [:.player-row-label
+     {:width        "auto"
+      :margin-right "0.5em"}]
+    [:.player-row
+     [:select
+      {:flex      "1 1 0"
+       :min-width "0"}]]
+    [:.player-desc
+     {:margin-left "0"}]
+    [:.player-lab-container
+     {:flex-direction "column"
+      :height         "auto"}]
+    [:.player-lab-left-panel :.player-lab-right-panel
+     {:width        "100%"
+      :border-right "none"}]
+    [:.player-lab-right-panel
+     {:padding "1em"}]
+    [:.cm-editor
+     {:height "60vh !important"}]))
 
 (defclass level1
   []
