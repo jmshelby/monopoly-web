@@ -320,9 +320,7 @@
             unmortgage-candidates (when (-> params :actions-available :unmortgage-property)
                                     (->> owned-props
                                          (filter #(= :mortgaged (:status %)))
-                                         (filter #(let [property (-> % :def)
-                                                        unmortgage-cost (-> property :mortgage (* 1.1) js/Math.ceil int)]
-                                                    (>= cash unmortgage-cost)))
+                                         (filter #(>= cash (util/unmortgage-cost (-> % :def :mortgage))))
                                          (sort-by #(-> % :def :mortgage))))]
         (cond
 

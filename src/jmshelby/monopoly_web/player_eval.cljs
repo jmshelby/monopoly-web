@@ -19,7 +19,9 @@
                   'sum util/sum
                   'other-players util/other-players
                   'current-player util/current-player
-                  'has-bail-card? util/has-bail-card?}
+                  'has-bail-card? util/has-bail-card?
+                  'unmortgage-cost util/unmortgage-cost
+                  'mortgage-interest-fee util/mortgage-interest-fee}
         ;; Define the set functions map once
         set-fns {'difference set/difference
                  'union set/union
