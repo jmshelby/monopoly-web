@@ -47,7 +47,7 @@
 
 ;; Simple HTML-based components without re-com
 (defn simple-battle-opoly-panel []
-  [:div {:style {:text-align "center" :padding "2em"}}
+  [:div {:style {:text-align "center" :padding "2em 1em"}}
    [:h1 "Monopolyistics"]
    [:div
     [:button {:class "btn-primary"
@@ -96,33 +96,32 @@
 (defn simple-setup-panel []
   (let [mode (re-frame/subscribe [::subs/game-mode])
         players (re-frame/subscribe [::subs/players])]
-    [:div {:style {:padding "2em"}}
+    [:div.page
      [:h1 "Setup Game"]
      [:div
       [:h3 "Players"]
       (doall
        (for [[idx {:keys [profile]}] (map-indexed vector @players)]
          [:div {:key idx :style {:margin-bottom "1em"}}
-          [:label {:style {:display "inline-block" :width "6em"}}
-           (str "Player " (inc idx) ": ")]
-          [profile-select {:value     profile
-                           :on-change #(re-frame/dispatch [::events/set-player-profile idx %])}]
-          (when (> (count @players) events/min-players)
-            [:button {:class "btn-secondary"
-                      :style {:margin-left "0.5em"}
-                      :title "Remove this player"
-                      :on-click #(re-frame/dispatch [::events/remove-player idx])}
-             "✕"])
-          [:div {:style {:font-size "0.85em" :color "#888" :margin-left "6em"}}
+          [:div.player-row
+           [:label.player-row-label
+            (str "Player " (inc idx) ": ")]
+           [profile-select {:value     profile
+                            :on-change #(re-frame/dispatch [::events/set-player-profile idx %])}]
+           (when (> (count @players) events/min-players)
+             [:button {:class "btn-secondary"
+                       :title "Remove this player"
+                       :on-click #(re-frame/dispatch [::events/remove-player idx])}
+              "✕"])]
+          [:div.player-desc {:style {:font-size "0.85em" :color "#888"}}
            (:description (registry/by-id profile))]]))
       (when (< (count @players) events/max-players)
         [:button {:class "btn-secondary"
                   :style {:margin-bottom "1em"}
                   :on-click #(re-frame/dispatch [::events/add-player])}
          "+ Add Player"])]
-     [:div
+     [:div.button-row
       [:button {:class "btn-secondary"
-                :style {:margin-right "1em"}
                 :on-click #(re-frame/dispatch [::events/navigate :battle-opoly])}
        "← Back"]
       [:button {:class "btn-success"
@@ -136,11 +135,10 @@
   (let [game-state (re-frame/subscribe [::subs/single-game-state])
         running? (re-frame/subscribe [::subs/single-game-running?])
         game-log (re-frame/subscribe [::subs/game-log])]
-    [:div {:style {:padding "2em"}}
+    [:div.page
      [:h1 "Single Game Play"]
-     [:div
-      [:button {:style {:margin-right "1em"}
-                :on-click #(re-frame/dispatch [::events/navigate :setup])}
+     [:div.button-row
+      [:button {:on-click #(re-frame/dispatch [::events/navigate :setup])}
        "← Back to Setup"]
       [:button {:style {:background-color (if @running? "#dc3545" "#28a745")
                         :color "white" :border "none" :padding "0.5em 1em"}
@@ -150,7 +148,7 @@
        (if @running? "Stop Game" "Play Game")]
       (when @running?
         [:button {:style {:background-color "#007bff" :color "white" :border "none"
-                          :padding "0.5em 1em" :margin-left "1em"}
+                          :padding "0.5em 1em"}
                   :on-click #(re-frame/dispatch [::events/simulate-dice-roll])}
          "Roll Dice"])]
 
@@ -271,22 +269,21 @@
         results (re-frame/subscribe [::subs/bulk-sim-results])
         stats (re-frame/subscribe [::subs/bulk-sim-stats])
         num-games (re-frame/subscribe [::subs/bulk-sim-config-games])]
-    [:div {:style {:padding "2em"}}
+    [:div.page
      [:h1 "Bulk Game Simulation"]
-     [:div
-      [:button {:style {:margin-right "1em"}
-                :on-click #(re-frame/dispatch [::events/navigate :setup])}
+     [:div.button-row
+      [:button {:on-click #(re-frame/dispatch [::events/navigate :setup])}
        "← Back to Setup"]
 
       (when-not @running?
         [:button {:style {:background-color "#28a745" :color "white" :border "none"
-                          :padding "0.5em 1em" :margin-left "1em"}
+                          :padding "0.5em 1em"}
                   :on-click #(re-frame/dispatch [::events/start-bulk-simulation])}
          "Start Simulation"])
 
       (when @running?
         [:button {:style {:background-color "#dc3545" :color "white" :border "none"
-                          :padding "0.5em 1em" :margin-left "1em"}
+                          :padding "0.5em 1em"}
                   :on-click #(re-frame/dispatch [::events/stop-bulk-simulation])}
          "Stop Simulation"])]
 
@@ -386,8 +383,8 @@
         [:div {:style {:margin-bottom "1.5em"}}
          (doall
           (for [[idx profile] (map-indexed vector @opponents)]
-            [:div {:key idx :style {:margin-bottom "0.5em"}}
-             [:label {:style {:display "inline-block" :width "7em"}}
+            [:div.player-row {:key idx :style {:margin-bottom "0.5em"}}
+             [:label.player-row-label {:style {:width "7em"}}
               (str "Opponent " (inc idx) ": ")]
              [profile-select {:value     profile
                               :disabled  @running?
