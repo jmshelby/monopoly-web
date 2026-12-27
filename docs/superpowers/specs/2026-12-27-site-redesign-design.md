@@ -8,22 +8,23 @@ The site looks too simple to people who open it, and it is poor on a phone. The 
 
 ## Goals
 
-- Someone on a phone is watching a game within one tap of the home page.
+- A first-time visitor understands what the site is from the home page: computer players with different strategies play hundreds of games, and you see who wins.
+- Someone on a phone can start a matchup or watch a game within two taps.
 - Results are readable at a glance, with the detail still there for those who want it.
 - Every screen works well at 360px wide and up.
 - The Player Lab keeps everything it does today on desktop.
-- Long simulations never freeze or crash the page.
+- The page stays responsive while games run.
 
 ## Not in this project
 
-Accounts, saving players to a server, competitions, brackets, leaderboards, the guided player builder, and changes to the game engine.
+Accounts, saving players to a server, competitions, brackets, leaderboards, the guided player builder, running games on several threads (PR #11), and any change to the core `monopoly` library.
 
 It would be a failure if the site got cluttered, or if the Lab lost abilities to suit phones.
 
 ## Approaches
 
 1. **Restyle only.** New CSS on the current screens. Fast, but results stay walls of text and the freezes remain.
-2. **Rebuild the screens on the current stack** (ClojureScript, re-frame), with games running in web workers. More work, but it fixes the real problems and keeps the engine running in the browser. **Chosen.**
+2. **Rebuild the screens on the current stack** (ClojureScript, re-frame), with games running in one background web worker. More work, but it fixes the readability and the freezing and keeps the engine running in the browser. **Chosen.**
 3. **Move to a JavaScript framework.** More ready-made components, but a rewrite with no gain a visitor would see.
 
 ## Look
@@ -33,41 +34,54 @@ It would be a failure if the site got cluttered, or if the Lab lost abilities to
 - Each seat has one color, used for its token, chart line and bars. Names always appear with the color.
 - Touch targets are at least 44px and inputs 16px, so iPhones don't zoom in. Reduced-motion settings are respected.
 
+## Names
+
+Working names, still to be confirmed: **Matchup** (many games between the same players), **Watch** (one game, turn by turn) and **Lab**. The alternatives in the mockup are Showdown / Replay and Compare / One game. "Play" goes, since visitors don't play.
+
+## Players
+
+Every seat is a player with a name and a strategy, for example "Leo, Shark".
+
+- A new player gets a random common first name from a built-in list, never one already at the table. The name can be edited; names within a table must differ.
+- Each player has an id that stays the same if the name or strategy changes. Later settings will belong to the player, not the strategy.
+- Results, charts and logs are all per player, so two players on the same strategy show up separately. A by-strategy view is one of the expandable sections.
+- Matchup and Watch share the same table of players, and the browser remembers it between visits.
+
 ## Screens
 
-Navigation is Play, Simulate and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home.
+Navigation is Matchup, Watch and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home.
 
-**Home.** One-line pitch, a "Watch a game" button that starts one right away, a board picture, cards for Simulate and the Lab, and a short introduction to the player types.
+**Home.** Leads with the many-games idea: a headline, a short explanation of the site, a sample result, and "Run a matchup" as the main button. Below: how it works in three steps, watching a single game, the strategies, and the Lab.
 
-**Play setup.** One card per seat (2 to 6) with a player type and its description, plus add, remove and shuffle. The default lineup becomes Shark, Steady, Cautious and Impulsive in place of four Steadys, which makes for better games. One press starts the game.
+The sample result is a stored real run, labelled with its number of games, so nothing has to run on page load.
 
-**Watching a game.**
+**Set up a matchup.** Number of games, then one card per player (2 to 6) with name, strategy and description, plus add, remove and shuffle strategies. The starting table is Shark, Steady, Cautious and Impulsive in place of four Steadys. One press starts it.
+
+**Matchup results.** While running: progress, live results and Stop. Results lead with a plain headline ("Leo won 40% of the games"), then a win-rate bar per player against an even share, four key numbers, and expandable sections for everything in today's report: by strategy, by turn order, auctions, building shortages, game length, games with no winner and replay seeds. A button opens Watch with the same players. When two players share a strategy, a line says the gap between them is mostly luck.
+
+**Watch.** The same player cards, or straight to a game from the home page.
 - The game is played in full first, then replayed turn by turn on a drawn board: tokens, who owns what, houses and hotels, and the current event in the middle.
 - Play/pause, normal/fast speed, a slider to jump to any turn, and skip to the end. Normal speed shows about three turns a second.
 - Net worth standings and a net worth chart follow the replay.
 - Below: Big moments (monopolies, bankruptcies, rents of $300 or more), the full log, and the game's numbers. Tapping an entry jumps to that turn. Nothing past the current turn is shown, so the ending isn't spoiled.
+- A small Heat map switch beside the controls colors each square by how often it has been landed on so far in this game, from pale green through yellow and orange to dark red, with the count on the square and a key in the middle. Being sent to jail counts as a landing on jail. The ownership markers are hidden while it's on. It is off by default and follows the slider.
 - A game that hits the turn limit or throws an error says so plainly.
-
-**Simulate.** The same seat cards plus a number of games (50 to 2,000). While running: progress, live results and Stop. Results lead with a plain headline ("Shark won 69% of the games"), win-rate bars against an even share, four key numbers, then expandable sections for everything in today's report, including the replay seeds.
 
 **Lab, wide screens.** Editor and results side by side, with the editor given more room than now. Opponents, number of games and Run always visible.
 
 **Lab, phones.** Code, Opponents and Results tabs, with Run always visible. Run switches to Results.
 
-## Simulation: what is wrong and the fix
+## Running games in the background
 
-Measured on the current build in headless Chromium, on a 4-core machine:
+Today games run on the page's own thread, which froze for 6 to 19 seconds at a time in testing. In this project they move to **one** background worker, used by Matchup, Watch and the Lab. Games still run one after another, so runs take about as long as now, but the page stays smooth.
 
-| Problem | Evidence | Fix |
-|---|---|---|
-| The page freezes during runs | Games run on the page's own thread; single freezes of 6 to 19 seconds. The "4 parallel" setting does nothing in a browser | Run games in web workers |
-| Crashes on long runs (likely cause) | Memory grew from 5MB to 237MB over 50 games, because each result holds on to its whole game. 1,000 games would need roughly 4.6GB | Workers send back only small plain summaries; full games are dropped |
-| Stop doesn't take effect promptly | Still running 6 seconds after pressing Stop | Stop terminates the workers |
-| Slowdown as results add up | All statistics are recomputed after every game | Recompute a few times a second at most |
+- Stop ends the worker, so it takes effect at once. Results so far are kept.
+- Each run gets a fresh worker, which is shut down when the run ends.
+- Each run has an id. Results from a stopped or replaced run are ignored.
+- If the worker fails, the run ends with a message and keeps the results so far.
+- Statistics are recomputed a few times a second at most, instead of after every game.
 
-Use one worker fewer than the device's cores, at least 1 and at most 4. Each worker takes the next game when it finishes one, so a slow game doesn't hold up the rest.
-
-A run has an id. Results from a run that was stopped or replaced are ignored. If a worker fails, the run ends with a message and keeps the results so far.
+**Known limit.** Memory still grows by roughly 5MB per game within a run, because of an unlimited cache in the core library ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). That is out of scope here. Until it's fixed, runs offer 25, 50, 100, 250 or 500 games (100 by default), and the Lab allows up to 500. If 500 doesn't complete reliably in desktop Chrome, the top choice becomes 250. Larger runs come back with the cache fix.
 
 ## Other bugs to fix
 
@@ -75,38 +89,41 @@ A run has an id. Results from a run that was stopped or replaced are ignored. If
 - Errors in Lab code only reach the browser console. Show the message, and the line when known.
 - If a custom player throws, the engine's error is counted but not explained; if a run itself throws, progress never completes. Report both.
 - An endless loop in Lab code hangs the tab. In a worker, Stop ends it. A game running longer than 30 seconds is stopped with a message.
+- Results group players who share a strategy. They become per player.
 - The Lab has no Stop button.
 - Leaving the Lab loses your code. Keep it in the browser, with "Reset to the starter player".
 - The starter code has stray backslashes in its comments.
 - "Play!" leads to an empty page where you have to press "Play Game" too.
 - The old "Roll Dice" button does nothing useful. Remove it.
 - The Bootstrap stylesheet is requested over plain http, which browsers block on the live site. Remove it.
-- Simulations stop a game after 1,000 steps. Use 1,500, the engine's own default, so fewer end without a winner.
+- Simulations stop a game after 1,000 steps. Use 1,500, the engine's own default for simulations, so fewer end without a winner.
 
 ## Technical shape
 
 - **Worker build.** A second shadow-cljs module holds the engine and the Lab code evaluator. The page keeps only what it draws with.
-- **Messages** are plain data: requests carry player types, seed and Lab code; replies carry replay frames, a log and summary, or one game's compact result. Game states and functions never cross.
+- **Messages** are plain data: requests carry player ids and strategies, seed and Lab code; replies carry replay frames, a log and summary, or one game's compact result. Game states and functions never cross.
 - **Replay frames** are recorded by stepping the engine's public `advance-board` with a bound seed. A frame holds the transaction count, token positions, cash, net worth, owners and houses. No engine change is needed.
-- **Statistics** still come from the engine's `calculate-statistics`, fed the compact results.
+- **Per-player results.** The worker shuffles the seats itself, using the engine's seeded `rng/shuffle`, instead of calling `run-simulation`. It then plays the seats in that order and maps the winning seat back to the player id. This was tried on 500 games and needs no engine change.
+- **Heat map** counts come from the `:after-cell` of the game's `:move` transactions, sent with the replay.
+- **Statistics** other than per-player wins still come from the engine's `calculate-statistics`, fed the compact results.
 - **Charts and the board** are hand-drawn SVG, with no chart library.
 - **Files.** Split the single views file by screen, with shared parts apart. Remove the unused `views.cljs` and re-com with its styles.
 - **Addresses.** Existing links (`/setup`, `/single-game`, `/bulk-sim`, `/player-lab`) keep working.
 
 ## Checks
 
-- Unit tests for replay frames, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
-- A browser test at 390px and 1440px that plays a game, runs and stops a simulation, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
-- 1,000 games finish with memory staying roughly flat and no page freeze over 200ms.
+- Unit tests for replay frames, landing counts, per-player results with a repeated strategy, unique names, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
+- A browser test at 390px and 1440px that watches a game, toggles the heat map, runs and stops a matchup, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
+- A 100-game matchup finishes with no page freeze over 200ms.
 
 ## Order of work
 
 Each step leaves a working site.
 
-1. Workers, memory and the simulation bugs, with the screens otherwise as they are.
-2. New look, navigation, home and setup.
-3. Watching a game.
-4. Simulate results.
+1. The background worker, player names and ids, and the bugs, with the screens otherwise as they are.
+2. New look, names, navigation, home and setup.
+3. Matchup results.
+4. Watching a game, with the heat map.
 5. The Lab.
 
 ## Left to the builder
