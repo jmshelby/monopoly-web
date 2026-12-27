@@ -146,7 +146,26 @@
                        (str "👩🏽" zwj "⚕️") (tag-flag "gbeng") "กำ" "ที่" "कि" "x\u200b"]]
       (testing character
         (is (fits character 14))
-        (is (not (fits character 15)))))))
+        (is (not (fits character 15)))))
+    (testing "no emoji is made of more than four others"
+      (is (fits (str family zwj "👦") 14))
+      (is (not (fits (str/join zwj (repeat 100 "🙂")) 1))))))
+
+(deftest names-too-long-to-clean
+  (let [t     (t/starting-table)
+        id    (:id (first t))
+        times #(apply str (repeat %1 %2))]
+    (is (nil? (t/name-error t id (str "Zed" (times 997 "\u200b")))))
+    (doseq [typed [(str "Zed" (times 998 "\u200b")) (times 1001 " ") (times 1001 "x")]]
+      (is (= "Use 14 characters or fewer" (t/name-error t id typed)))
+      (is (= t (t/rename t id typed))))
+    (testing "cleaning these would take seconds"
+      (let [slow    (str "e" (times 40000 "\u0301\u0323"))
+            started (js/Date.now)]
+        (is (some? (t/name-error t id slow)))
+        (is (valid? (t/restore (assoc-in t [0 :name] slow))))
+        (is (valid? (t/restore (assoc-in t [3 :name] slow))))
+        (is (< (- (js/Date.now) started) 500))))))
 
 (deftest order-and-color
   (let [t (t/starting-table) [a b c d] t]

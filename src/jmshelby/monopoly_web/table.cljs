@@ -11,6 +11,9 @@
 (def max-players 6)
 (def max-name-length 14)
 
+;; Including characters that can't be seen. Cleaning a much longer name can take seconds.
+(def ^:private max-raw-name-length 1000)
+
 (def ^:private colors (range max-players))
 
 (def ^:private starting-strategies [:shark :steady :cautious :impulsive])
@@ -26,11 +29,11 @@
   (js/RegExp. (apply str parts) "gu"))
 
 ;; An emoji with its invisible parts, which decide how it looks: a flag
-;; spelled with hidden letters, or one or more emoji joined together.
+;; spelled with hidden letters, or up to four emoji joined together.
 (def ^:private emoji
   (let [single "\\p{Extended_Pictographic}[\\ufe0f\\p{Emoji_Modifier}]?"]
     (str "\\u{1f3f4}[\\u{e0020}-\\u{e007e}]+\\u{e007f}"
-         "|" single "(?:\\u200d" single ")*")))
+         "|" single "(?:\\u200d" single "){0,3}")))
 
 (def ^:private unwanted
   (pattern "(?!\\p{White_Space})[\\p{Cc}\\p{Co}]"))
@@ -61,6 +64,9 @@
   "A name without the invisible characters that don't change how it looks."
   [s]
   (clean-name (.replace (clean-name s) emoji-or-invisible (fn [_ emoji] (or emoji "")))))
+
+(defn- too-long-to-clean? [s]
+  (> (count (str s)) max-raw-name-length))
 
 (defn- name-length [s]
   (count (.match (visible s) character)))
@@ -111,13 +117,14 @@
 (defn name-error
   "Why this player can't have this name, or nil if they can."
   [table id name]
-  (let [wanted (name-key name)
-        others (remove #(= id (:id %)) table)]
+  (let [too-long? (too-long-to-clean? name)
+        wanted    (when-not too-long? (name-key name))
+        others    (remove #(= id (:id %)) table)]
     (cond
       (= "" wanted)
       "Enter a name"
 
-      (> (name-length name) max-name-length)
+      (or too-long? (> (name-length name) max-name-length))
       (str "Use " max-name-length " characters or fewer")
 
       (some #(= wanted (name-key (:name %))) others)
@@ -161,6 +168,7 @@
 (defn- valid-player? [{:keys [id name color]}]
   (and (string? id)
        (string? name)
+       (not (too-long-to-clean? name))
        (some #(= color %) colors)))
 
 (defn- valid-table? [data]
