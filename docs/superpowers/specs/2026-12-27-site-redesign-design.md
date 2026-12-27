@@ -51,8 +51,9 @@ Every seat is a player with a name and a strategy, for example "Leo, Shark".
 
 Today a bulk run shuffles who goes first every game, a single game always uses the order on the setup screen, and neither says so.
 
-- **Showdown** keeps shuffling every game, so nobody gets a lasting edge, and says so on the setup screen. Results show how much going first helped.
-- **Replay** plays in the order shown. Each card says "Goes first", "Second" and so on, with arrows to move a player and a "Shuffle order" button.
+- **Showdown** keeps shuffling the whole order every game. The setup screen says "Seats and first turn are random every game, so nobody gets a lasting edge." Results show how much going first helped.
+- **Replay** plays in the order shown. Each card says "Goes first", "Second" and so on, with arrows to move a player. The top player goes first, and nothing about the order is random. The cards are in a single column at every width, so the order is clear.
+- The official rule is that everyone rolls both dice, the highest roller starts, and play passes to the left. Shuffling gives everyone the same chance of starting. It also varies who follows whom, which is deliberate: fixed neighbors could skew the results.
 - **Lab** keeps putting your player in a random seat each game, and says so.
 - A player's color belongs to the player and doesn't change when the order does.
 
@@ -97,11 +98,15 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 
 - Stop ends the worker, so it takes effect at once. Results so far are kept.
 - Each run gets a fresh worker, which is shut down when the run ends.
+- **A fresh worker every 50 games.** Within a run, the worker is ended after 50 games and a new one carries on with the rest. Only one is ever alive. Visitors see one continuous run.
+- Starting any run stops the one in progress, which keeps its results so far. Moving to another screen doesn't stop a run.
 - Each run has an id. Results from a stopped or replaced run are ignored.
 - If the worker fails, the run ends with a message and keeps the results so far.
 - Statistics are recomputed a few times a second at most, instead of after every game.
 
-**Known limit.** Memory still grows by roughly 5MB per game within a run, because of an unlimited cache in the core library ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). That is out of scope here. Until it's fixed, runs offer 25, 50, 100, 250, 500 or 750 games (100 by default), and the Lab allows up to 750. Choosing 500 or more shows a small warning that the page may run out of memory, especially on a phone. Larger runs come back with the cache fix.
+**Why every 50 games.** An unlimited cache in the core library grows by roughly 5MB per game ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). With one long-lived worker, a test run crashed the tab soon after 750 games, at about 4.5GB. Ending a worker frees its memory: four 50-game runs in a row stayed at 535 to 621MB, against 1,401MB when the workers were kept. Fixing the cache itself stays out of scope.
+
+**Run sizes.** 25, 50, 100, 250, 500 or 750 games (100 by default). The Lab takes any number from 1 to 750. Choosing 500 or more shows a small warning: "Big runs can take several minutes, especially on a phone."
 
 ## Other bugs to fix
 
@@ -120,7 +125,7 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 
 ## Technical shape
 
-- **Worker build.** A second shadow-cljs module holds the engine and the Lab code evaluator. The page keeps only what it draws with.
+- **Worker build.** Three shadow-cljs modules: the page, the worker, and a shared one with the engine. The code editor loads only on the page and the Lab code evaluator only in the worker. The page needs the shared engine code for the strategy list, the board and the statistics, but never plays a game.
 - **Messages** are plain data: requests carry player ids and strategies, seed and Lab code; replies carry replay frames, a log and summary, or one game's compact result. Game states and functions never cross.
 - **Replay frames** are recorded by stepping the engine's public `advance-board` with a bound seed. A frame holds the transaction count, token positions, cash, net worth, owners and houses. No engine change is needed.
 - **Per-player results.** The worker shuffles the seats itself, using the engine's seeded `rng/shuffle`, instead of calling `run-simulation`. It then plays the seats in that order and maps the winning seat back to the player id. This was tried on 500 games and needs no engine change.
@@ -135,16 +140,19 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - Unit tests for replay frames, landing counts, per-player results with a repeated strategy, unique names, turn order, strategy settings, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
 - A browser test at 390px and 1440px that watches a game, toggles the heat map, runs and stops a showdown, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
 - A 100-game showdown finishes with no page freeze over 200ms.
+- A 750-game showdown finishes in desktop Chrome with the tab under 1.5GB throughout. This is run by hand before release, since it takes minutes.
 
 ## Order of work
 
-Each step leaves a working site.
+Each step leaves a working site. The old screens stay up until their replacements are ready.
 
-1. The background worker, player names and ids, and the bugs, with the screens otherwise as they are.
-2. New look, names, navigation, home and setup.
-3. Showdown results.
-4. Watching a game, with the heat map.
-5. The Lab.
+1. The groundwork, with tests: strategies, players, playing games and the background worker.
+2. New look, navigation and home.
+3. Showdown, setup and results.
+4. Replay, with the heat map.
+5. The Lab, then removing what's left of the old site.
+
+The details are in the [implementation plan](../plans/2026-12-27-site-redesign.md). The approved look is the [mockup](2026-12-27-site-redesign-mockup.html); open it in a browser.
 
 ## Left to the builder
 
