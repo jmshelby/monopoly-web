@@ -1,6 +1,6 @@
 # Site redesign
 
-Status: draft, awaiting approval
+Status: approved
 
 ## Why
 
@@ -17,7 +17,7 @@ The site looks too simple to people who open it, and it is poor on a phone. The 
 
 ## Not in this project
 
-Accounts, saving players to a server, competitions, brackets, leaderboards, the guided player builder, running games on several threads (PR #11), and any change to the core `monopoly` library.
+Accounts, saving players to a server, competitions, brackets, leaderboards, the guided player builder, running games on several threads (PR #11), giving player logic a memory between games, and any change to the core `monopoly` library.
 
 It would be a failure if the site got cluttered, or if the Lab lost abilities to suit phones.
 
@@ -36,23 +36,23 @@ It would be a failure if the site got cluttered, or if the Lab lost abilities to
 
 ## Names
 
-**Showdown** is many games between the same players. **Replay** is one game, watched turn by turn. **Lab** stays. "Play" goes, since visitors don't play. The ways players decide are called **strategies**.
+**Showdown** is many games between the same players. **Watch** is one game, watched turn by turn. **Lab** stays. "Replay" is only ever the button that plays a finished game again. "Play" goes, since visitors don't play. The ways players decide are called **strategies**.
 
 ## Players
 
 Every seat is a player with a name and a strategy, for example "Leo, Shark".
 
-- A new player gets a random common first name from a built-in list, never one already at the table. The name can be edited; names within a table must differ.
+- A new player gets a random common first name from a built-in list, never one already at the table. The name can be edited; names within a table must differ. A half-typed, empty or repeated name stays in the box with a message, and the run button is disabled until it's fixed.
 - Each player has an id that stays the same if the name or strategy changes. Later settings will belong to the player, not the strategy.
 - Results, charts and logs are all per player, so two players on the same strategy show up separately. A by-strategy view is one of the expandable sections.
-- Showdown and Replay share the same table of players, and the browser remembers it, and its order, between visits.
+- Showdown and Watch share the same table of players, and the browser remembers it, and its order, between visits.
 
 ## Turn order
 
 Today a bulk run shuffles who goes first every game, a single game always uses the order on the setup screen, and neither says so.
 
 - **Showdown** keeps shuffling the whole order every game. The setup screen says "Seats and first turn are random every game, so nobody gets a lasting edge." Results show how much going first helped.
-- **Replay** plays in the order shown. Each card says "Goes first", "Second" and so on, with arrows to move a player. The top player goes first, and nothing about the order is random. The cards are in a single column at every width, so the order is clear.
+- **Watch** plays in the order shown. Each card says "Goes first", "Second" and so on, with arrows to move a player. The top player goes first, and nothing about the order is random. The cards are in a single column at every width, so the order is clear.
 - The official rule is that everyone rolls both dice, the highest roller starts, and play passes to the left. Shuffling gives everyone the same chance of starting. It also varies who follows whom, which is deliberate: fixed neighbors could skew the results.
 - **Lab** keeps putting your player in a random seat each game, and says so.
 - A player's color belongs to the player and doesn't change when the order does.
@@ -70,7 +70,7 @@ New strategies, and settings for them, should need no changes to the screens.
 
 ## Screens
 
-Navigation is Showdown, Replay and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home.
+Navigation is Showdown, Watch and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home. They are real links, so they open in a new tab and work with the back button.
 
 **Home.** Leads with the many-games idea: a headline, a short explanation of the site, a sample result, and "Start a showdown" as the main button. Below: how it works in three steps, watching a single game, the strategies, and the Lab.
 
@@ -78,33 +78,40 @@ The sample result is a stored real run, labelled with its number of games, so no
 
 **Set up a showdown.** Number of games, then one card per player (2 to 6) with name, strategy and description, plus add, remove and shuffle strategies. The starting table is Shark, Steady, Cautious and Impulsive in place of four Steadys. One press starts it.
 
-**Showdown results.** While running: progress, live results and Stop. Results lead with a plain headline ("Leo won 40% of the games"), then a win-rate bar per player against an even share, four key numbers, and expandable sections for everything in today's report: by strategy, by turn order, auctions, building shortages, game length, games with no winner and replay seeds. A button opens Replay with the same players. When two players share a strategy, a line says the gap between them is mostly luck.
+**Showdown results.** While running: progress, live results and Stop. Results lead with a plain headline ("Leo won 40% of the games"), then a win-rate bar per player against an even share, four key numbers, and expandable sections for everything in today's report: by strategy, by turn order, auctions, building shortages, game length, games with no winner, errors and seeds. A button opens Watch with the same players. When two players share a strategy, a line says the gap between them is mostly luck.
 
-**Replay.** The same player cards, or straight to a game from the home page.
-- The game is played in full first, then replayed turn by turn on a drawn board: tokens, who owns what, houses and hotels, and the current event in the middle.
+**Watch.** The same player cards, or straight to a game from the home page.
+- The game is played in full first, then shown turn by turn on a drawn board: tokens, who owns what, houses and hotels, and the current event in the middle.
 - Play/pause, normal/fast speed, a slider to jump to any turn, and skip to the end. Normal speed shows about three turns a second.
-- Net worth standings and a net worth chart follow the replay.
+- Net worth standings and a net worth chart follow along.
 - Below: Big moments (monopolies, bankruptcies, rents of $300 or more), the full log, and the game's numbers. Tapping an entry jumps to that turn. Nothing past the current turn is shown, so the ending isn't spoiled.
+- The numbers fill in when the game ends. Until then the tab says so. They cover everything today's single-game screen shows: cash and properties in play, money to and from the bank, each player's cash, properties and status, bankruptcies, trades, and auctions started, sold and passed.
+- At the end, a **Replay** button plays the same recorded game again from the first turn. "New game, same players" beside it plays a different one, and "Change players" goes back to the cards.
 - A small Heat map switch beside the controls colors each square by how often it has been landed on so far in this game, from pale green through yellow and orange to dark red, with the count on the square and a key in the middle. Being sent to jail counts as a landing on jail. The ownership markers are hidden while it's on. It is off by default and follows the slider.
 - A game that hits the turn limit or throws an error says so plainly.
 
 **Lab, wide screens.** Editor and results side by side, with the editor given more room than now. Opponents, number of games and Run always visible.
 
-**Lab, phones.** Code, Opponents and Results tabs, with Run always visible. Run switches to Results.
+**Lab, phones.** Code, Opponents and Results tabs, with Run always visible. Run switches to Results. Switching tabs hides the editor rather than closing it, so undo and the cursor survive.
+
+**Lab, everywhere.** A line near the editor says "Your code starts fresh every 50 games, so it can't remember anything for longer than that." Code that uses `rand`, `rand-int`, `rand-nth` or `shuffle` gets the engine's seeded versions, so a game's seed plays the same game again.
 
 ## Running games in the background
 
-Today games run on the page's own thread, which froze for 6 to 19 seconds at a time in testing. In this project they move to **one** background worker, used by Showdown, Replay and the Lab. Games still run one after another, so runs take about as long as now, but the page stays smooth.
+Today games run on the page's own thread, which froze for 6 to 19 seconds at a time in testing. In this project they move to **one** background worker, used by Showdown, Watch and the Lab. Games still run one after another, so runs take about as long as now, but the page stays smooth.
 
-- Stop ends the worker, so it takes effect at once. Results so far are kept.
+- Stop ends the worker, so it takes effect at once, even while the worker is still starting. Results so far are kept.
 - Each run gets a fresh worker, which is shut down when the run ends.
-- **A fresh worker every 50 games.** Within a run, the worker is ended after 50 games and a new one carries on with the rest. Only one is ever alive. Visitors see one continuous run.
+- **A fresh worker every 50 games.** Within a run, the worker is ended after 50 games and a new one carries on with the rest. Only one is ever alive. Visitors see one continuous run. The 50 is set in one place.
+- **The worker is downloaded once.** The page fetches its script when Showdown, Watch or the Lab opens, and starts every worker from that copy. Losing the connection, or a new version of the site going live, doesn't break a run.
 - Starting any run stops the one in progress, which keeps its results so far. Moving to another screen doesn't stop a run.
 - Each run has an id. Results from a stopped or replaced run are ignored.
 - If the worker fails, the run ends with a message and keeps the results so far.
 - Statistics are recomputed a few times a second at most, instead of after every game.
 
 **Why every 50 games.** An unlimited cache in the core library grows by roughly 5MB per game ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). With one long-lived worker, a test run crashed the tab soon after 750 games, at about 4.5GB. Ending a worker frees its memory: four 50-game runs in a row stayed at 535 to 621MB, against 1,401MB when the workers were kept. Fixing the cache itself stays out of scope.
+
+**Known shortcoming.** Lab code restarts with each new worker, so a player that keeps a tally across games starts over every 50. Today a tally lasts the whole run. This is accepted until the cache is fixed; giving player logic a proper memory is separate, later work. `README.md` lists it.
 
 **Run sizes.** 25, 50, 100, 250, 500 or 750 games (100 by default). The Lab takes any number from 1 to 750. Choosing 500 or more shows a small warning: "Big runs can take several minutes, especially on a phone."
 
@@ -122,24 +129,31 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - The old "Roll Dice" button does nothing useful. Remove it.
 - The Bootstrap stylesheet is requested over plain http, which browsers block on the live site. Remove it.
 - Simulations stop a game after 1,000 steps. Use 1,500, the engine's own default for simulations, so fewer end without a winner.
+- `npm run watch` refers to two builds that don't exist.
 
 ## Technical shape
 
-- **Worker build.** Three shadow-cljs modules: the page, the worker, and a shared one with the engine. The code editor loads only on the page and the Lab code evaluator only in the worker. The page needs the shared engine code for the strategy list, the board and the statistics, but never plays a game.
-- **Messages** are plain data: requests carry player ids and strategies, seed and Lab code; replies carry replay frames, a log and summary, or one game's compact result. Game states and functions never cross.
-- **Replay frames** are recorded by stepping the engine's public `advance-board` with a bound seed. A frame holds the transaction count, token positions, cash, net worth, owners and houses. No engine change is needed.
+- **Worker build.** Two separate shadow-cljs builds: the page and the worker, each a single file. The code editor is only in the page and the Lab code evaluator only in the worker. The page needs some engine code for the strategy list, the board and the statistics, but never plays a game.
+- **Caching.** Every address is sent with `no-cache`, so browsers check for new files on each visit and never mix old and new ones.
+- **Messages** are plain data: requests carry player ids and strategies, seed and Lab code; replies carry one game's compact result, or a recorded game: its frames, log and numbers. Game states and functions never cross.
+- **Frames** are recorded by stepping the engine's public `advance-board` with a bound seed. A frame holds the transaction count, token positions, cash, net worth, owners and houses. No engine change is needed. The same seed gives the same game only on the same platform, so tests and stored examples use games played in JavaScript.
 - **Per-player results.** The worker shuffles the seats itself, using the engine's seeded `rng/shuffle`, instead of calling `run-simulation`. It then plays the seats in that order and maps the winning seat back to the player id. This was tried on 500 games and needs no engine change.
-- **Heat map** counts come from the `:after-cell` of the game's `:move` transactions, sent with the replay.
+- **Heat map** counts come from the `:after-cell` of the game's `:move` transactions, sent with the recording.
 - **Statistics** other than per-player wins still come from the engine's `calculate-statistics`, fed the compact results.
 - **Charts and the board** are hand-drawn SVG, with no chart library.
+- **The log** comes from the engine's `print-transaction-log`, with names in place of seat letters. It has three known problems, all logged in the core library. The site works around each in one file, `game/log.cljs`:
+  - It misses monopolies formed by auctions and most formed by bankruptcies ([#45](https://github.com/jmshelby/monopoly/issues/45)). The site finds them by comparing who owns each group before and after every step.
+  - It shows the wrong amount for house and hotel repair cards ([#46](https://github.com/jmshelby/monopoly/issues/46)). The site adds the payments up.
+  - It prints raw data for mortgages lifted, mortgaged properties changing hands and buildings sold off, and for leaving jail on a double ([#47](https://github.com/jmshelby/monopoly/issues/47)). The site writes that text itself.
+- **Core problems found along the way** are logged in the core repository with the site's workaround described, and worked around here. Core isn't changed.
 - **Files.** Split the single views file by screen, with shared parts apart. Remove the unused `views.cljs` and re-com with its styles.
-- **Addresses.** Existing links (`/setup`, `/single-game`, `/bulk-sim`, `/player-lab`) keep working.
+- **Addresses.** New ones are `/showdown`, `/watch` and `/lab`. Existing links (`/setup`, `/single-game`, `/bulk-sim`, `/player-lab`) keep working.
 
 ## Checks
 
-- Unit tests for replay frames, landing counts, per-player results with a repeated strategy, unique names, turn order, strategy settings, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
-- A browser test at 390px and 1440px that watches a game, toggles the heat map, runs and stops a showdown, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
-- A 100-game showdown finishes with no page freeze over 200ms.
+- Unit tests for recorded games, landing counts, per-player results with a repeated strategy, unique names, turn order, strategy settings, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
+- Browser tests at 390px and 1440px that watch a game, replay it, toggle the heat map, run and stop a showdown, lose the connection during a run, run Lab code, and show a Lab error. No sideways scrolling on any screen. On GitHub they also run in WebKit, Safari's engine.
+- A 100-game showdown finishes with no page freeze over 200ms. This is measured by hand, since shared machines make timing unreliable.
 - A 750-game showdown finishes in desktop Chrome with the tab under 1.5GB throughout. This is run by hand before release, since it takes minutes.
 
 ## Order of work
@@ -149,8 +163,9 @@ Each step leaves a working site. The old screens stay up until their replacement
 1. The groundwork, with tests: strategies, players, playing games and the background worker.
 2. New look, navigation and home.
 3. Showdown, setup and results.
-4. Replay, with the heat map.
+4. Watch, with the heat map.
 5. The Lab, then removing what's left of the old site.
+6. Final checks, then removing these planning documents before the pull request is merged.
 
 The details are in the [implementation plan](../plans/2026-12-27-site-redesign.md). The approved look is the [mockup](2026-12-27-site-redesign-mockup.html); open it in a browser.
 
