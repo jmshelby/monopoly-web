@@ -41,10 +41,6 @@
 (def tied (mapv #(game {:winner %}) ["l" "m"]))
 (def none (mapv #(game {:winner %}) [nil nil]))
 
-(deftest hand-written-results-look-like-real-ones
-  (with-redefs [play/max-steps 1]
-    (is (= (set (keys (play/play-game ps 1 nil))) (set (keys (game {:winner "l"})))))))
-
 (deftest per-player
   (is (= [["Leo" 3 60.0] ["Maya" 1 20.0] ["Nina" 0 0] ["Omar" 0 0]]
          (map (juxt (comp :name :player) :wins :rate) (r/player-results ps rs))))
@@ -97,6 +93,19 @@
           :seats ["o" "m" "l" "n"]})
    (game {:seed 33 :had-exception true :exception-message "boom (line 4)" :turn-count 6 :transaction-count 21})])
 
+(defn- shape
+  "The keys at every level."
+  [x]
+  (cond
+    (map? x)    (into {} (map (fn [[k v]] [k (shape v)])) x)
+    (vector? x) (set (map shape x))))
+
+(deftest hand-written-results-look-like-real-ones
+  (let [real (play/play-game ps 42 nil)]
+    (is (seq (:sample-auctions real)))
+    (is (= (shape real) (shape (first eventful))))
+    (is (= (shape (assoc real :sample-auctions [])) (shape (game {}))))))
+
 (deftest full-report
   (is (= [{:title "By strategy"
            :rows [["Shark (Leo and Maya)" "50% (4 wins), or 25% each, 1x an even share of 25%"]
@@ -108,7 +117,7 @@
                   ["Third" "0% (0 wins)"]
                   ["Fourth" "12.5% (1 win)"]]}
           {:title "Game length"
-           :rows [["Games with a winner" "5 (62.5%)"]
+           :rows [["Games with a winner, the only ones counted here" "5 (62.5%)"]
                   ["Shortest" "70 turns"]
                   ["Typical" "100 turns"]
                   ["Average" "180 turns"]
@@ -120,13 +129,13 @@
                   ["Auctions in a game" "0 to 4, typically 0, average 0.63"]
                   ["Sold" "4 (80%), or 0.5 a game"]
                   ["No bids" "1 (20%), or 0.13 a game"]
-                  ["Started when a player turned a property down" "4, in 25% of games"]
+                  ["Started when a player didn't buy the property they landed on" "4, in 25% of games"]
                   ["Started by a bankruptcy" "1, in 12.5% of games"]
-                  ["Turned-down properties for each one from a bankruptcy" "4"]
+                  ["Auctions started when a player didn't buy, for each started by a bankruptcy" "4"]
                   ["Properties bought without an auction" "160"]
                   ["Auctions for each property bought without one" "0.03"]
-                  ["Example: Boardwalk" "Leo for $1,300, against Maya and Omar"]
-                  ["Example: B&O Railroad" "Nina for $90, against Omar"]
+                  ["Example: Boardwalk" "Leo for $1,300, with Maya and Omar also in the game"]
+                  ["Example: B&O Railroad" "Nina for $90, with Omar also in the game"]
                   ["Example: Park Place" "Maya for $10"]]}
           {:title "Building shortages"
            :rows [["Games with a shortage" "1 (12.5%)"]
@@ -136,8 +145,7 @@
                   ["Times the last house was bought" "3"]
                   ["Times the last hotel was bought" "1"]
                   ["Times a shortage began" "2"]
-                  ["Buildings bought or sold in the longest shortage" "7"]
-                  ["Buildings bought or sold in a usual shortage, roughly" "3.5"]]}
+                  ["Buildings bought or sold in the longest shortage" "7"]]}
           {:title "Unfinished games"
            :rows [["Games without a winner" "3 (37.5%)"]
                   ["Stopped at the turn limit" "1 (12.5%)"]
@@ -200,7 +208,9 @@
              (if (str/starts-with? label "Seed") [label] [label value]))))))
 
 (deftest time-taken
-  (is (= "1 min 30 s" (second (second (rows (report-of tied ps) "Speed")))))
+  (doseq [[ms text] {949 "0.9 seconds" 950 "1 second" 1000 "1 second" 1049 "1 second"
+                     1500 "1.5 seconds" 90000 "1 min 30 s"}]
+    (is (= text (second (second (rows (r/report (r/stats tied ms) tied ps) "Speed"))))))
   (testing "a run too quick to measure has no speed"
     (is (= [["Games played" "2"] ["Time taken" "0 seconds"]]
            (rows (r/report (r/stats tied 0) tied ps) "Speed")))))

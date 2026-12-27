@@ -23,8 +23,11 @@
 (defn- with-share [n total]
   (str (number n) " (" (percent (rate n total)) ")"))
 
+(defn- with-unit [text word]
+  (str text " " word (when (not= "1" text) "s")))
+
 (defn- counted [n word]
-  (str (number n) " " word (when (not= 1 n) "s")))
+  (with-unit (number n) word))
 
 (defn- join-names [names]
   (if (next names)
@@ -33,7 +36,7 @@
 
 (defn- duration [seconds]
   (if (< seconds 60)
-    (str (number seconds 1) " seconds")
+    (with-unit (number seconds 1) "second")
     (let [seconds (js/Math.round seconds)]
       (str (quot seconds 60) " min " (rem seconds 60) " s"))))
 
@@ -126,7 +129,7 @@
 
 (defn- length-rows [{:keys [total-games games-with-winner turn-stats transaction-stats]}]
   (when turn-stats
-    [["Games with a winner" (with-share games-with-winner total-games)]
+    [["Games with a winner, the only ones counted here" (with-share games-with-winner total-games)]
      ["Shortest" (counted (:min turn-stats) "turn")]
      ["Typical" (counted (:median turn-stats) "turn")]
      ["Average" (counted (:avg turn-stats) "turn")]
@@ -139,7 +142,7 @@
           :let [others (keep id->name (remove #{winner} participants))]]
       [(str "Example: " (labels/property-label property))
        (str (id->name winner) " for $" (number winning-bid)
-            (when (seq others) (str ", against " (join-names others))))])))
+            (when (seq others) (str ", with " (join-names others) " also in the game")))])))
 
 (defn- auction-rows
   [{:keys [total-games games-with-auctions auction-initiated-stats
@@ -160,14 +163,14 @@
                    (number avg-auctions-completed-per-game) " a game")]
       ["No bids" (str (number total-auctions-passed) " (" (percent auction-passed-rate) "), or "
                       (number avg-auctions-passed-per-game) " a game")]
-      ["Started when a player turned a property down"
+      ["Started when a player didn't buy the property they landed on"
        (str (number total-property-declined-auctions) ", in "
             (percent property-declined-auction-occurrence-rate) " of games")]
       ["Started by a bankruptcy"
        (str (number total-bankruptcy-auctions) ", in "
             (percent bankruptcy-auction-occurrence-rate) " of games")]]
      (when (pos? total-bankruptcy-auctions)
-       [["Turned-down properties for each one from a bankruptcy"
+       [["Auctions started when a player didn't buy, for each started by a bankruptcy"
          (number property-declined-to-bankruptcy-auction-ratio)]])
      [["Properties bought without an auction" (number total-purchases)]
       ["Auctions for each property bought without one" (number auction-to-purchase-ratio)]]
@@ -178,20 +181,17 @@
            total-house-shortage-transactions total-critical-house-shortages
            total-hotel-shortage-transactions total-last-house-purchases
            total-last-hotel-purchases total-shortage-periods
-           max-shortage-duration-overall avg-shortage-duration-per-game]}]
+           max-shortage-duration-overall]}]
+  ;; No usual length, because the engine's is wrong: https://github.com/jmshelby/monopoly/issues/50
   (when (pos? games-with-building-shortages)
-    (cond-> [["Games with a shortage" (with-share games-with-building-shortages total-games)]
-             ["Buildings bought or sold with fewer than 5 houses left" (number total-house-shortage-transactions)]
-             ["Buildings bought or sold with 2 houses or fewer left" (number total-critical-house-shortages)]
-             ["Buildings bought or sold with no hotels left" (number total-hotel-shortage-transactions)]
-             ["Times the last house was bought" (number total-last-house-purchases)]
-             ["Times the last hotel was bought" (number total-last-hotel-purchases)]
-             ["Times a shortage began" (number total-shortage-periods)]
-             ["Buildings bought or sold in the longest shortage" (number max-shortage-duration-overall)]]
-      ;; Workaround for a core issue: the engine divides each game's longest shortage
-      ;; by its number of shortages, which isn't an average, so call it rough
-      avg-shortage-duration-per-game
-      (conj ["Buildings bought or sold in a usual shortage, roughly" (number avg-shortage-duration-per-game)]))))
+    [["Games with a shortage" (with-share games-with-building-shortages total-games)]
+     ["Buildings bought or sold with fewer than 5 houses left" (number total-house-shortage-transactions)]
+     ["Buildings bought or sold with 2 houses or fewer left" (number total-critical-house-shortages)]
+     ["Buildings bought or sold with no hotels left" (number total-hotel-shortage-transactions)]
+     ["Times the last house was bought" (number total-last-house-purchases)]
+     ["Times the last hotel was bought" (number total-last-hotel-purchases)]
+     ["Times a shortage began" (number total-shortage-periods)]
+     ["Buildings bought or sold in the longest shortage" (number max-shortage-duration-overall)]]))
 
 (defn- unfinished-rows
   [{:keys [total-games games-without-winner failsafe-games exception-games
