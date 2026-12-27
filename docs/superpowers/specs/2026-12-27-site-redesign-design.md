@@ -9,7 +9,7 @@ The site looks too simple to people who open it, and it is poor on a phone. The 
 ## Goals
 
 - A first-time visitor understands what the site is from the home page: computer players with different strategies play hundreds of games, and you see who wins.
-- Someone on a phone can start a matchup or watch a game within two taps.
+- Someone on a phone can start a showdown or watch a game within two taps.
 - Results are readable at a glance, with the detail still there for those who want it.
 - Every screen works well at 360px wide and up.
 - The Player Lab keeps everything it does today on desktop.
@@ -36,7 +36,7 @@ It would be a failure if the site got cluttered, or if the Lab lost abilities to
 
 ## Names
 
-Working names, still to be confirmed: **Matchup** (many games between the same players), **Watch** (one game, turn by turn) and **Lab**. The alternatives in the mockup are Showdown / Replay and Compare / One game. "Play" goes, since visitors don't play.
+**Showdown** is many games between the same players. **Replay** is one game, watched turn by turn. **Lab** stays. "Play" goes, since visitors don't play. The ways players decide are called **strategies**.
 
 ## Players
 
@@ -45,21 +45,41 @@ Every seat is a player with a name and a strategy, for example "Leo, Shark".
 - A new player gets a random common first name from a built-in list, never one already at the table. The name can be edited; names within a table must differ.
 - Each player has an id that stays the same if the name or strategy changes. Later settings will belong to the player, not the strategy.
 - Results, charts and logs are all per player, so two players on the same strategy show up separately. A by-strategy view is one of the expandable sections.
-- Matchup and Watch share the same table of players, and the browser remembers it between visits.
+- Showdown and Replay share the same table of players, and the browser remembers it, and its order, between visits.
+
+## Turn order
+
+Today a bulk run shuffles who goes first every game, a single game always uses the order on the setup screen, and neither says so.
+
+- **Showdown** keeps shuffling every game, so nobody gets a lasting edge, and says so on the setup screen. Results show how much going first helped.
+- **Replay** plays in the order shown. Each card says "Goes first", "Second" and so on, with arrows to move a player and a "Shuffle order" button.
+- **Lab** keeps putting your player in a random seat each game, and says so.
+- A player's color belongs to the player and doesn't change when the order does.
+
+## Adding strategies
+
+New strategies, and settings for them, should need no changes to the screens.
+
+- One `strategies` namespace on the site is the only place that knows where strategies come from. It reads the engine's registry and can add ones defined on the site.
+- An entry has an id, label, description, difficulty and a decide function. Dropdowns, descriptions, the home page and results are all built from the entries. No screen mentions a strategy by name, apart from the starting table and the stored sample result.
+- An entry can also list settings, each with a key, label, kind (number, choice or on/off), default and limits. Setup shows controls for them. Such an entry supplies a function that takes the settings and returns the decide function.
+- A player is `{:id :name :color :strategy :settings}`. Settings belong to the player, so two players can share a strategy with different settings.
+- None of the five current strategies has settings, so visitors see no settings yet. The mechanism is tested with a test-only strategy.
+- A remembered player whose strategy no longer exists falls back to the default strategy.
 
 ## Screens
 
-Navigation is Matchup, Watch and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home.
+Navigation is Showdown, Replay and Lab: a bottom bar on phones, a top bar on wider screens. The site name goes home.
 
-**Home.** Leads with the many-games idea: a headline, a short explanation of the site, a sample result, and "Run a matchup" as the main button. Below: how it works in three steps, watching a single game, the strategies, and the Lab.
+**Home.** Leads with the many-games idea: a headline, a short explanation of the site, a sample result, and "Start a showdown" as the main button. Below: how it works in three steps, watching a single game, the strategies, and the Lab.
 
 The sample result is a stored real run, labelled with its number of games, so nothing has to run on page load.
 
-**Set up a matchup.** Number of games, then one card per player (2 to 6) with name, strategy and description, plus add, remove and shuffle strategies. The starting table is Shark, Steady, Cautious and Impulsive in place of four Steadys. One press starts it.
+**Set up a showdown.** Number of games, then one card per player (2 to 6) with name, strategy and description, plus add, remove and shuffle strategies. The starting table is Shark, Steady, Cautious and Impulsive in place of four Steadys. One press starts it.
 
-**Matchup results.** While running: progress, live results and Stop. Results lead with a plain headline ("Leo won 40% of the games"), then a win-rate bar per player against an even share, four key numbers, and expandable sections for everything in today's report: by strategy, by turn order, auctions, building shortages, game length, games with no winner and replay seeds. A button opens Watch with the same players. When two players share a strategy, a line says the gap between them is mostly luck.
+**Showdown results.** While running: progress, live results and Stop. Results lead with a plain headline ("Leo won 40% of the games"), then a win-rate bar per player against an even share, four key numbers, and expandable sections for everything in today's report: by strategy, by turn order, auctions, building shortages, game length, games with no winner and replay seeds. A button opens Replay with the same players. When two players share a strategy, a line says the gap between them is mostly luck.
 
-**Watch.** The same player cards, or straight to a game from the home page.
+**Replay.** The same player cards, or straight to a game from the home page.
 - The game is played in full first, then replayed turn by turn on a drawn board: tokens, who owns what, houses and hotels, and the current event in the middle.
 - Play/pause, normal/fast speed, a slider to jump to any turn, and skip to the end. Normal speed shows about three turns a second.
 - Net worth standings and a net worth chart follow the replay.
@@ -73,7 +93,7 @@ The sample result is a stored real run, labelled with its number of games, so no
 
 ## Running games in the background
 
-Today games run on the page's own thread, which froze for 6 to 19 seconds at a time in testing. In this project they move to **one** background worker, used by Matchup, Watch and the Lab. Games still run one after another, so runs take about as long as now, but the page stays smooth.
+Today games run on the page's own thread, which froze for 6 to 19 seconds at a time in testing. In this project they move to **one** background worker, used by Showdown, Replay and the Lab. Games still run one after another, so runs take about as long as now, but the page stays smooth.
 
 - Stop ends the worker, so it takes effect at once. Results so far are kept.
 - Each run gets a fresh worker, which is shut down when the run ends.
@@ -81,7 +101,7 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - If the worker fails, the run ends with a message and keeps the results so far.
 - Statistics are recomputed a few times a second at most, instead of after every game.
 
-**Known limit.** Memory still grows by roughly 5MB per game within a run, because of an unlimited cache in the core library ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). That is out of scope here. Until it's fixed, runs offer 25, 50, 100, 250 or 500 games (100 by default), and the Lab allows up to 500. If 500 doesn't complete reliably in desktop Chrome, the top choice becomes 250. Larger runs come back with the cache fix.
+**Known limit.** Memory still grows by roughly 5MB per game within a run, because of an unlimited cache in the core library ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). That is out of scope here. Until it's fixed, runs offer 25, 50, 100, 250, 500 or 750 games (100 by default), and the Lab allows up to 750. Choosing 500 or more shows a small warning that the page may run out of memory, especially on a phone. Larger runs come back with the cache fix.
 
 ## Other bugs to fix
 
@@ -112,9 +132,9 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 
 ## Checks
 
-- Unit tests for replay frames, landing counts, per-player results with a repeated strategy, unique names, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
-- A browser test at 390px and 1440px that watches a game, toggles the heat map, runs and stops a matchup, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
-- A 100-game matchup finishes with no page freeze over 200ms.
+- Unit tests for replay frames, landing counts, per-player results with a repeated strategy, unique names, turn order, strategy settings, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
+- A browser test at 390px and 1440px that watches a game, toggles the heat map, runs and stops a showdown, runs Lab code, and shows a Lab error. No sideways scrolling on any screen.
+- A 100-game showdown finishes with no page freeze over 200ms.
 
 ## Order of work
 
@@ -122,7 +142,7 @@ Each step leaves a working site.
 
 1. The background worker, player names and ids, and the bugs, with the screens otherwise as they are.
 2. New look, names, navigation, home and setup.
-3. Matchup results.
+3. Showdown results.
 4. Watching a game, with the heat map.
 5. The Lab.
 
