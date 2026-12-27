@@ -68,6 +68,86 @@
     (testing "a player's own name in another case is fine"
       (is (nil? (t/name-error t (:id a) (str/upper-case (:name a))))))))
 
+(def zwj "\u200d")
+(def family (str "👨" zwj "👩" zwj "👧"))
+
+(defn- tag-flag
+  "A flag such as England's (gbeng): a black flag, then invisible letters."
+  [letters]
+  (apply str "🏴" (map #(js/String.fromCodePoint (+ 0xE0000 (.charCodeAt % 0)))
+                      (str letters "\u007f"))))
+
+(defn- renamed
+  "The first player's name after typing this one."
+  [typed]
+  (let [table [{:id "a" :name "First" :color 0} {:id "b" :name "Second" :color 1}]]
+    (:name (first (t/rename table "a" typed)))))
+
+(defn- same-name? [a b]
+  (let [table [{:id "a" :name a :color 0} {:id "b" :name "Someone" :color 1}]]
+    (= "That name is taken" (t/name-error table "b" b))))
+
+(deftest names-are-cleaned
+  (doseq [[typed cleaned]
+          {"Al   B"                 "Al B"
+           "\tAl\u00a0\n\u3000B\r"  "Al B"
+           "Jose\u0301"             "Jos\u00e9"
+           "L\u0000e\u0007o\u009f"  "Leo"
+           "L\ue000eo\uf8ff"        "Leo"
+           "Leo\udb80\udc00"        "Leo"
+           "A \ue000 B"             "A B"
+           "Jose\u0007\u0301"       "Jos\u00e9"}]
+    (is (= cleaned (renamed typed)))
+    (is (= cleaned (renamed cleaned)))))
+
+(deftest usable-names-stay-as-typed
+  (doseq [typed ["Leo" "*Leo*" "O'Brien-Smith" "José" "李小龙" "Дмитрий" "محمد" "สมชาย" "$1" "\"B\""
+                 "🙂" "❤️" "1️⃣" "👍🏽" "🇫🇷" family (str "🏳️" zwj "🌈") (str "👩🏽" zwj "⚕️")
+                 (tag-flag "gbeng") "علی\u200cرضا"]]
+    (is (= typed (renamed typed)))))
+
+(deftest names-with-nothing-to-see
+  (let [t (t/starting-table)]
+    (doseq [typed ["" "\u200b" "\u2060" "\u200e" "\u3164" "\u2800" "\uffa0" "\ufeff" "\u00ad" "\ufe0f" zwj
+                   "\u0000" "\ue000" " \u200b \u200b " "\u00a0"]]
+      (is (= "Enter a name" (t/name-error t (:id (first t)) typed)))
+      (is (= t (t/rename t (:id (first t)) typed))))))
+
+(deftest names-that-look-the-same-are-taken
+  (doseq [[a b] [["José" "JOSE\u0301"]
+                 ["Al B" "al \u00a0 b"]
+                 ["Leo" "Le\u200bo"]
+                 ["Leo" "Le\ufeffo"]
+                 ["Leo" "Leo \u200b"]
+                 ["Al B" "Al \u200b B"]
+                 ["Leo" (str "Leo" zwj)]
+                 ["Leo" "\u202eLeo"]
+                 ["Leo" "L\ue000eo"]
+                 ["\u01f0" "J\u030c"]
+                 ["❤️" "❤"]
+                 [family (str family "\u200b")]]]
+    (is (same-name? a b))
+    (is (same-name? b a))))
+
+(deftest names-that-look-different-are-not
+  (doseq [[a b] [["Jose" "José"]
+                 ["AlB" "Al B"]
+                 [family "👨👩👧"]
+                 [(tag-flag "gbeng") (tag-flag "gbsct")]
+                 [(tag-flag "gbeng") "🏴"]
+                 ["👍" "👍🏽"]]]
+    (is (not (same-name? a b)))
+    (is (not (same-name? b a)))))
+
+(deftest name-length-is-what-people-see
+  (let [t    (t/starting-table)
+        fits #(nil? (t/name-error t (:id (first t)) (apply str (repeat %2 %1))))]
+    (doseq [character ["x" "é" "x\u0323\u0301" "李" "🙂" "❤️" "1️⃣" "👍🏽" "🇫🇷" family (str "🏳️" zwj "🌈")
+                       (str "👩🏽" zwj "⚕️") (tag-flag "gbeng") "กำ" "ที่" "कि" "x\u200b"]]
+      (testing character
+        (is (fits character 14))
+        (is (not (fits character 15)))))))
+
 (deftest order-and-color
   (let [t (t/starting-table) [a b c d] t]
     (is (= [b a c d] (t/move t (:id a) 1)))
@@ -146,6 +226,16 @@
       (is (= {:reserve 200 :style :wild} (with {:reserve "400" :style :wild})))
       (is (= {:reserve 200 :style :calm} (with nil) (with 7))))))
 
+(deftest restoring-cleans-names
+  (let [t (t/starting-table)]
+    (doseq [[saved cleaned] {" Zed\n"                                 "Zed"
+                             (str (apply str (repeat 500 " ")) "Zed") "Zed"
+                             "Al  B"                                  "Al B"
+                             "Jose\u0301"                             "José"
+                             "Z\ue000ed"                              "Zed"}]
+      (is (= (assoc-in t [0 :name] cleaned)
+             (t/restore (assoc-in t [0 :name] saved)))))))
+
 (deftest restoring-damaged-tables
   (let [t (t/add-player (t/add-player (t/starting-table)))]
     (doseq [[what damaged]
@@ -157,6 +247,8 @@
              "color of wrong type" (assoc-in t [0 :color] "0")
              "same name, any case" (assoc-in t [0 :name] (str/upper-case (:name (second t))))
              "blank name"          (assoc-in t [0 :name] " ")
+             "invisible name"      (assoc-in t [0 :name] "\u200b")
+             "same name, spaced"   (-> t (assoc-in [0 :name] "Al B") (assoc-in [1 :name] "Al  B"))
              "long name"           (assoc-in t [0 :name] "Bartholomew-the-3rd")
              "name of wrong type"  (assoc-in t [0 :name] 7)
              "too many players"    (conj t (assoc (first t) :id "x" :name "Extra"))

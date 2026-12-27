@@ -22,10 +22,56 @@
    "Maria" "Mark" "Maya" "Mia" "Nina" "Noah" "Oliver" "Omar" "Oscar" "Paul"
    "Rosa" "Ruth" "Sam" "Sara" "Simon" "Sofia" "Tom" "Victor" "Will" "Zoe"])
 
-(defn- name-key
-  "Names with the same key count as the same name."
+(defn- pattern [& parts]
+  (js/RegExp. (apply str parts) "gu"))
+
+;; An emoji with its invisible parts, which decide how it looks: a flag
+;; spelled with hidden letters, or one or more emoji joined together.
+(def ^:private emoji
+  (let [single "\\p{Extended_Pictographic}[\\ufe0f\\p{Emoji_Modifier}]?"]
+    (str "\\u{1f3f4}[\\u{e0020}-\\u{e007e}]+\\u{e007f}"
+         "|" single "(?:\\u200d" single ")*")))
+
+(def ^:private unwanted
+  (pattern "(?!\\p{White_Space})[\\p{Cc}\\p{Co}]"))
+
+;; The last three are blank characters that don't count as whitespace.
+(def ^:private blanks
+  (pattern "[\\p{White_Space}\\u2800\\u3164\\uffa0]+"))
+
+(def ^:private emoji-or-invisible
+  (pattern "(" emoji ")|[\\p{Default_Ignorable_Code_Point}\\ufff9-\\ufffb]"))
+
+;; What a person would call one character. The last two letters are vowels
+;; (Thai and Lao) that attach to the letter before.
+(def ^:private character
+  (pattern "(?:" emoji "|\\p{Regional_Indicator}{2}|[^])[\\p{M}\\u0e33\\u0eb3]*"))
+
+(defn- clean-name
+  "The name as it's kept: one way to store each accent, single spaces,
+  and no control or private-use characters."
   [s]
-  (str/lower-case (str/trim s)))
+  (-> (str s)
+      (str/replace unwanted "")
+      (.normalize "NFC")
+      (str/replace blanks " ")
+      str/trim))
+
+(defn- visible
+  "A name without the invisible characters that don't change how it looks."
+  [s]
+  (clean-name (.replace (clean-name s) emoji-or-invisible (fn [_ emoji] (or emoji "")))))
+
+(defn- name-length [s]
+  (count (.match (visible s) character)))
+
+(defn- name-key
+  "Names with the same key look the same, apart from upper and lower case."
+  [s]
+  (-> (visible s)
+      (str/replace "\ufe0f" "")
+      str/lower-case
+      clean-name))
 
 (defn- update-player [table id f & args]
   (mapv #(if (= id (:id %)) (apply f % args) %) table))
@@ -65,16 +111,16 @@
 (defn name-error
   "Why this player can't have this name, or nil if they can."
   [table id name]
-  (let [trimmed (str/trim (str name))
-        others  (remove #(= id (:id %)) table)]
+  (let [wanted (name-key name)
+        others (remove #(= id (:id %)) table)]
     (cond
-      (= "" trimmed)
+      (= "" wanted)
       "Enter a name"
 
-      (> (count trimmed) max-name-length)
+      (> (name-length name) max-name-length)
       (str "Use " max-name-length " characters or fewer")
 
-      (some #(= (name-key trimmed) (name-key (:name %))) others)
+      (some #(= wanted (name-key (:name %))) others)
       "That name is taken")))
 
 (defn rename
@@ -82,7 +128,7 @@
   [table id name]
   (if (name-error table id name)
     table
-    (update-player table id assoc :name (str/trim name))))
+    (update-player table id assoc :name (clean-name name))))
 
 (defn set-strategy
   "Settings go back to the new strategy's defaults."
@@ -127,7 +173,8 @@
        (not-any? #(name-error data (:id %) (:name %)) data)))
 
 (defn- restore-player [{:keys [strategy settings] :as player}]
-  (let [player (select-keys player [:id :name :color])]
+  (let [player (-> (select-keys player [:id :name :color])
+                   (update :name clean-name))]
     (if (strategies/entry strategy)
       (assoc player
              :strategy strategy
