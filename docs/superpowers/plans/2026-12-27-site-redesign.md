@@ -16,7 +16,7 @@
 - One background worker alive at a time, replaced every 50 games. The 50 is set in one place.
 - The page downloads the worker's script once and starts every worker from that copy.
 - Games per run: 25, 50, 100, 250, 500, 750; default 100. Lab: any whole number from 1 to 750, default 100.
-- At 500 games or more, show "Big runs can take several minutes, especially on a phone."
+- At 500 games or more, show "Big runs can take 10 minutes or more, and longer on a phone."
 - Games stop at 1,500 steps. A game running longer than 30 seconds is stopped with a message.
 - 2 to 6 players. Names are unique within a table, at most 14 characters.
 - Names in the interface: Showdown, Watch, Lab, strategies. "Replay" is only the button at the end of a watched game that plays it again. "Play" is only the play/pause control. Never "Simulate" or "profile".
@@ -34,7 +34,7 @@
 1. A phone sleeps or the tab is hidden mid-run: the run carries on afterwards and isn't reported as a 30-second timeout. (Task 4)
 2. A visitor starts watching a game while a Showdown is running: the Showdown stops, keeps its results and says so. (Task 6)
 3. A returning visitor has saved data that is corrupt, or names a strategy that no longer exists: the page loads with a valid table. (Task 1)
-4. A returning visitor's browser has an old copy of one script after a deploy: scripts always match each other. (Task 5)
+4. A returning visitor's browser has an old copy of one script after a deploy, or a page stays open across one: the page and the worker always match, or the visitor is asked to reload. (Tasks 4 and 5)
 5. A visitor edits the table while its Showdown is running or finished: results keep the names and strategies they were played with. (Task 6)
 6. The connection drops, or a new version goes live, during a run: the run finishes. (Tasks 4 and 6)
 7. A player is named after a property, or with characters the engine's log uses ("boardwalk", "*Leo*", "B"): names show exactly as typed everywhere. (Task 3)
@@ -56,6 +56,7 @@ All under `src/jmshelby/monopoly_web/`, with tests mirrored in `test/jmshelby/mo
 | `worker.cljs` | Worker entry point: receives a job, posts replies |
 | `runner.cljs` | Page side: starts, replaces and stops workers |
 | `storage.cljs` | Safe localStorage reads and writes |
+| `version.cljs` | The build's version, so the page and the worker can tell they match |
 | `effects.cljs` | Effects that need a browser: runs, storage, navigation |
 | `db.cljs`, `events.cljs`, `subs.cljs`, `routes.cljs`, `core.cljs` | Rewritten around the new state |
 | `views/` `shell`, `parts`, `home`, `setup`, `showdown`, `board`, `chart`, `watch`, `lab` | One file per screen, plus shared parts |
@@ -63,7 +64,7 @@ All under `src/jmshelby/monopoly_web/`, with tests mirrored in `test/jmshelby/mo
 | `resources/public/css/site.css`, `resources/public/fonts/` | All styles; Jost and Inter |
 | `e2e/` | Playwright tests and a small static server |
 
-Removed by the end: `views.cljs`, `views_simple.cljs`, `styles.cljs`, `resources/player-templates/`, `resources/public/vendor/`, `karma.conf.js`, and the direct re-com, garden and spade dependencies. re-frisk stays, for development.
+Removed by the end: `views.cljs`, `views_simple.cljs`, `styles.cljs`, `resources/public/css/old.css`, `resources/player-templates/`, `resources/public/vendor/`, `karma.conf.js`, and the direct re-com, garden and spade dependencies. re-frisk stays, for development.
 
 ## Shared data shapes
 
@@ -85,7 +86,7 @@ Removed by the end: `views.cljs`, `views_simple.cljs`, `styles.cljs`, `resources
 ;; Recording of one game
 {:seed int :players [player]
  :frames [{:tx int :cells [int] :worth [int] :cash [int]     ; vectors in player order
-           :owners {:boardwalk {:player 0 :houses 5}}}]       ; 5 houses is a hotel
+           :owners {:boardwalk {:player 0 :houses 5}}}]       ; 5 houses is a hotel. :cash is 0 once bankrupt
  :moves [[tx cell] ...]
  :log [{:tx int :frame int :text "..." :moment nil}]          ; :monopoly, :bankruptcy or :rent
  :numbers [{:title string :rows [[label value]]}]             ; same shape as results/report
@@ -174,7 +175,7 @@ Also test that a table saved with two players sharing an id, or with colors miss
 
 - [ ] **Step 3: Run `npm test`.** Expected: fails, the namespaces don't exist.
 
-- [ ] **Step 4: Implement the three namespaces.** `table` keeps at least 40 short, common first names. A new color is the lowest one not in use. New players get `default-id`. Changing strategy resets settings to its defaults. `restore` returns a new starting table when the data isn't a valid table, and swaps only the strategy (and settings) when that alone is unknown.
+- [ ] **Step 4: Implement the three namespaces.** `storage` looks up `js/localStorage` inside the `try` each time: it doesn't exist in Node, and some browsers throw when it's read. `table` keeps at least 40 short, common first names. A new color is the lowest one not in use. New players get `default-id`. Changing strategy resets settings to its defaults. `restore` returns a new starting table when the data isn't a valid table, and swaps only the strategy (and settings) when that alone is unknown.
 
 - [ ] **Step 5: Run `npm test`.** Expected: 0 failures, 0 errors.
 
@@ -202,15 +203,16 @@ Also test that a table saved with two players sharing an id, or with colors miss
 (deftest results-belong-to-players
   (let [r (play/play-game p 42 nil)]
     (is (= (set (map :id p)) (set (:seats r))))
-    (is (contains? (set (map :id p)) (:winner r)))   ; if seed 42 has no winner, pick one that does
+    (is (contains? (set (map :id p)) (:winner r)))
     (is (= r (play/play-game p 42 nil)))
     (is (not-any? #(re-find #"transactions$" (name %)) (keys r)))   ; :has-auctions must stay
     (is (= r (edn/read-string (pr-str r))))
     (is (< (count (pr-str r)) 3000))))
 
 (deftest seats-are-shuffled
-  (let [firsts (frequencies (map #(first (:seats (play/play-game p % nil))) (range 40)))]
-    (is (= 4 (count firsts)))))
+  (with-redefs [play/max-steps 1]   ; whole games would take most of a minute
+    (let [firsts (frequencies (map #(first (:seats (play/play-game p % nil))) (range 40)))]
+      (is (= 4 (count firsts))))))
 
 (deftest reported-seed-replays-the-game
   (let [r       (play/play-game p 7 nil)
@@ -250,7 +252,7 @@ Also test that:
 
 - [ ] **Step 2: Run `npm test`.** Expected: the new tests fail.
 
-- [ ] **Step 3: Implement.** `play-game` binds `rng/*rng*` to `(rng/make seed)`, shuffles players with `rng/shuffle`, then calls `core/rand-game-end-state` with 1500, as `run-simulation` does. The winner's position is the index of `:winner-id` in the final state's `:players`. Rates are shares of all games played. Drop every `...-transactions` list and the two raw auction lists from the analysis. Error lines must count the lines `strip-ns-form` removes. A `decide` that throws during a game rethrows with "(line N)" added when SCI gives a line. In `player_eval.cljs`, bind `rand`, `rand-int`, `rand-nth` and `shuffle` in the Lab's evaluator to the `jmshelby.monopoly.rng` versions. `report` sections, in order: By strategy, Does going first help?, Game length, Auctions, Building shortages, Unfinished games, Errors and seeds, Speed. Leave out sections with nothing to show, and use player names, never seat letters.
+- [ ] **Step 3: Implement.** `play-game` binds `rng/*rng*` to `(rng/make seed)`, shuffles players with `rng/shuffle`, then calls `core/rand-game-end-state` with 1500, as `run-simulation` does. The winner's position is the index of `:winner-id` in the final state's `:players`. Rates are shares of all games played. Drop every `...-transactions` list and the two raw auction lists from the analysis. Replace what `strip-ns-form` removes with the same number of blank lines, so SCI's own line numbers are right. For a missing bracket, use the row in `:edamame/opened-delimiter-loc`. When `ex-message` is nil, describe `ex-cause`. Bind `rng/*rng*` to a fixed seed while compiling, so a top-level `(def x (rand))` is the same in every worker. Keep `create-player-fn` and `run-custom-game` until Task 8; the old Lab uses them. A `decide` that throws during a game rethrows with "(line N)" added when SCI gives a line. In `player_eval.cljs`, bind `rand`, `rand-int`, `rand-nth` and `shuffle` in the Lab's evaluator to the `jmshelby.monopoly.rng` versions (`:namespaces` `'clojure.core`). `report` returns nothing for no results, and reads `:sample-auctions` from the results, since the statistics don't include them. `report` sections, in order: By strategy, Does going first help?, Game length, Auctions, Building shortages, Unfinished games, Errors and seeds, Speed. Leave out sections with nothing to show, and use player names, never seat letters.
 
 - [ ] **Step 4: Run `npm test`.** Expected: 0 failures.
 
@@ -268,7 +270,7 @@ Also test that:
 - Produces, `recording`: `(record players seed) -> recording`, `(landings moves tx) -> [40 ints]`, `(frame-at-tx frames tx) -> index` of the first frame whose `:tx` is at least `tx`
 - Produces, `log`: `(entries state players monopolies) -> [{:tx :text :moment}]`, where `state` is the engine's final game state and `monopolies` is `[{:tx int :player "id" :group kw}]`
 
-- [ ] **Step 1: Write the failing tests.** `ps` is four players in the order Shark, Shark, Steady, Impulsive. Try seeds in ClojureScript and keep one, `won`, whose game has a winner, a bankruptcy, a rent of $300 or more, and monopolies completed by a trade and by a bankruptcy.
+- [ ] **Step 1: Write the failing tests.** `ps` is four players in the order Shark, Shark, Steady, Impulsive. `won` is seed 6, checked in ClojureScript: it has a winner, bankruptcies, rents of $300 or more, and monopolies completed by a trade and by a bankruptcy. Record the 20 seeds once and share them between the tests that need them.
 
 ```clojure
 ;; recording_test
@@ -312,28 +314,35 @@ Also test that:
 ;; log_test
 (deftest log-reads-like-sentences)
 ;; over 20 seeds, with player names that contain no single letters: no entry has "MONOPOLY FORMED", "!!!",
-;; "*", "{", a colon followed by a letter, or, outside a card's quoted text, a lone letter A to F
+;; "*", "{", a colon followed by a letter, "[", or, outside a card's quoted text and after removing "B&O",
+;; a lone letter A to F
 ;; small hand-written game states, one per case:
 ;; a repair card with 0 houses and 2 hotels reads "... pays $200 to the bank (card)"
 ;; acquiring a mortgaged property, lifting a mortgage, selling all buildings, and leaving jail on a
 ;;   double each read as a sentence with the player's name, never as data
-;; players named "boardwalk", "*Leo*", "B" and "$1" appear exactly as typed
+;; each fixed entry in the list under Step 4 reads as given there
+;; players named "boardwalk", "*Leo*", "B" and "$&" appear exactly as typed
 ```
 
 - [ ] **Step 2: Run `npm test`.** Expected: the new tests fail.
 
-- [ ] **Step 3: Implement `recording`.** Step `core/advance-board` from `core/init-game-state`, all with `rng/*rng*` bound to `(rng/make (rng/normalize seed))`, as `core/rand-game-end-state` does. Players keep table order; nothing is shuffled. Add a frame after each step that adds a `:roll` transaction, and one for the final state if anything happened since. Frame n shows as "Turn n+1". Net worth is cash plus `util/player-property-sell-worth`, or 0 once bankrupt. `:moves` comes from `:move` transactions' `:after-cell`.
+- [ ] **Step 3: Implement `recording`.** Step `core/advance-board` from `core/init-game-state`, all with `rng/*rng*` bound to `(rng/make (rng/normalize seed))`, as `core/rand-game-end-state` does. Players keep table order; nothing is shuffled. Add a frame after each step that adds a `:roll` transaction, and one for the final state if anything happened since. There is always at least one frame: if the game stops before the first roll, it is the starting position with `:tx` 0. Frame n shows as "Turn n+1". Net worth is cash plus `util/player-property-sell-worth`. Cash and net worth are 0 once bankrupt; the engine leaves some behind (workaround for https://github.com/jmshelby/monopoly/issues/48). `:moves` comes from `:move` transactions' `:after-cell`.
 
   Work out new monopolies by comparing who owns each full street group before and after every step. Pin each to the step's last `:purchase`, accepted `:trade`, `:auction-completed` or `:bankruptcy` that gave that player a property of the group.
 
-  `:numbers` comes from `analysis/summarize-game` on the final state and covers today's single-game screen: turns and log length; cash and properties in play; money to and from the bank; each player's status, cash, properties and net worth; bankruptcies; trades made and declined; houses built; rent paid; auctions started, sold and passed. Use player names, never seat letters.
+  `:numbers` comes from `analysis/summarize-game` on the final state and covers today's single-game screen: turns and log length; cash (of players still in) and properties in play; money to and from the bank, labelled "Taxes, cards and fees to the bank" and "From the bank", because the engine leaves purchases out; each player's status, cash, properties and net worth; bankruptcies; trades made and declined; houses built; rent paid; auctions started, sold and passed. Use player names, never seat letters.
 
-- [ ] **Step 4: Implement `log`.** Before calling `analysis/print-transaction-log`, replace seat ids in the whole state with single private-use characters (`\uE000` and up) using `walk/postwalk-replace`. Capture the output, parse lines matching `[ n] text`, strip the `*` and `!!!` markers, fix the wording, and put the real names in last, so nothing in a name is ever changed. ":bank pays $50 to Leo" reads "Leo collects $50 from the bank". An entry's `:tx` is the number before the next entry's, or the transaction count for the last one.
+- [ ] **Step 4: Implement `log`.** Before calling `analysis/print-transaction-log`, replace seat ids in the whole state with single private-use characters (`\uE000` and up) using `walk/postwalk-replace`. Capture the output, parse lines matching `[ n] text`, strip the `*` and `!!!` markers, fix the wording, and put the real names in last, with a replacement function rather than a replacement string, so nothing in a name is ever changed. An entry's `:tx` is the number before the next entry's, or the transaction count for the last one.
 
   The engine's log has three known problems. Keep the workarounds together, each with a comment linking its issue:
   - https://github.com/jmshelby/monopoly/issues/45: it misses many monopolies. Drop its "MONOPOLY FORMED" text and use `monopolies`.
   - https://github.com/jmshelby/monopoly/issues/46: a repair card for houses and hotels shows only the first payment. Add up the consecutive card payments the entry covers.
-  - https://github.com/jmshelby/monopoly/issues/47: `:acquisition`, `:unmortgage-property`, `:liquidate-assets` and leaving jail on a double print raw data. Write their text from the transactions.
+  - https://github.com/jmshelby/monopoly/issues/47: `:acquisition`, `:unmortgage-property`, `:liquidate-assets` and leaving jail on a double print raw data. Write their text from the transactions. Also from that issue:
+    - A roll in jail that isn't a double: "Leo rolls 2 and 3 in jail, no double"
+    - A move whose `:cause` is `[:roll :double 3]`: "Leo rolls a third double and goes to jail"
+    - A purchase with `:building-type :hotel` builds a hotel, not a house
+    - Card payments to and from the bank: "Leo pays $15 to the bank", "Leo collects $50 from the bank"
+    - Chance, Community Chest and color groups get proper names, like properties
 
   Moments are monopolies, bankruptcies and rents of $300 or more. Wording:
   - Purchase: "Nina buys Baltic Ave for $60 and completes the brown group"
@@ -350,7 +359,7 @@ Also test that:
 ### Task 4: Background worker and runner
 
 **Files:**
-- Create: `worker.cljs`, `runner.cljs`, with a runner test
+- Create: `worker.cljs`, `runner.cljs`, `version.cljs`, with a runner test
 - Modify: `shadow-cljs.edn`, `package.json`, `.gitignore`, `.github/workflows/pr-build.yml`
 
 **Interfaces:**
@@ -360,9 +369,9 @@ Also test that:
   - `on-end` gets `{:status :done|:stopped|:failed :message string-or-nil :line int-or-nil}`, exactly once
   - optional for tests: `:prepare`, `:spawn`, `:batch-size` (50), `:tick-ms` (1000), `:max-ticks` (30), `:flush-ms` (250)
 - Produces: `(runner/prepare!) -> promise`, which downloads the worker's script once and keeps it. Called when Showdown, Watch or the Lab opens, and by `start!`. A failed download isn't kept, so the next call tries again.
-- Messages are EDN strings. To the worker: one job, its `:seeds` holding only this batch. From it: `{:type :ready}`, `{:type :result :value v}`, `{:type :finished}`, `{:type :error :message :line}`.
+- Messages are EDN strings. To the worker: one job, its `:seeds` holding only this batch. From it: `{:type :ready :version string}`, `{:type :result :value v}`, `{:type :finished}`, `{:type :error :message :line}`.
 
-`:spawn` is `(fn [on-message on-error] {:post! f :terminate! f})`. The default makes a real `js/Worker` from a Blob URL of the downloaded script. In development (`goog.DEBUG`) it uses the script's address directly, because the development build loads its parts by address.
+`:spawn` is `(fn [on-message on-error] {:post! f :terminate! f})`. The default makes a real `js/Worker` from a Blob URL of the downloaded script. Keep one Blob URL for the life of the page and never revoke it. In development (`goog.DEBUG`) the default `:spawn` uses the script's address instead, so it picks up recompiled code. `prepare!` always downloads, in development too, because tests run with `goog.DEBUG` on.
 
 - [ ] **Step 1: Write the failing tests** with a fake `:spawn` that records live workers and lets the test send replies
 
@@ -380,6 +389,7 @@ Also test that:
 ;; {:type :error :message "bad" :line 4} -> {:status :failed :message "bad" :line 4}, earlier results kept
 ;; worker load error -> {:status :failed :message "Couldn't run the games. Reload the page and try again."}
 ;; :prepare fails -> {:status :failed :message "Couldn't load the games. Check your connection and try again."}
+;; :ready with another version -> {:status :failed :message "The site was updated. Reload the page and try again."}
 (deftest the-script-is-downloaded-once)
 ;; with a fake fetch: two runs and three workers, one download; a failed download is tried again next time;
 ;; a 200 reply that is HTML, which is what the host sends for a missing file, counts as a failure
@@ -396,9 +406,13 @@ Also test that:
 
 - [ ] **Step 3: Implement the runner.** Count ticks since the last message, not elapsed time: a sleeping phone pauses the worker and the ticks together. Start counting at `:ready`. End each worker before spawning the next.
 
-- [ ] **Step 4: Implement the worker and its build.** Add a second shadow-cljs build, `:worker`: one module with `:web-worker true`, `:output-dir "resources/public/js/worker"`, no preloads and no development client. Its release output must be one file that runs from a Blob URL. `index.html` still loads only `app.js`. The `release` and `watch` scripts and the pull request check build both `app` and `worker`, and `.gitignore` lists the new folder. Compile Lab code once per job, and post its error if there is one.
+- [ ] **Step 4: Implement the worker and its build.** Add a second shadow-cljs build, `:worker`: one module with `:web-worker true`, `:output-dir "resources/public/js/worker"`, `:asset-path "/js/worker"`, no preloads and `:devtools {:enabled false}`. Its release output must be one file that runs from a Blob URL. `index.html` still loads only `app.js`. The `release` and `watch` scripts and the pull request check build both `app` and `worker`, and `.gitignore` lists the new folder.
 
-- [ ] **Step 5: Check.** Run `npm test` (0 failures) and `npm run release` (no warnings). `worker.js` must contain SCI. `app.js` still has it until Task 8, because the old Lab uses it. In a real browser on the release build, a run of more than 50 games finishes after the network is switched off partway. The old site still works.
+  `version.cljs` is `(goog-define id "dev")`. Both builds set it with `:closure-defines {jmshelby.monopoly-web.version/id #shadow/env ["SITE_VERSION" "dev"]}`, and `release` is `SITE_VERSION=$(date +%s) shadow-cljs release app worker`. The worker sends it with `:ready`.
+
+  Compile Lab code once per job, and post its error if there is one.
+
+- [ ] **Step 5: Check.** Run `npm test` (0 failures) and `npm run release` (no warnings). `worker.js` must contain SCI. `app.js` still has it until Task 8, because the old Lab uses it. Nothing on the page starts a run until Task 6, so test the real worker in a copy of the site outside the repository: call `runner/start!` from `core/init` in a release build, and check in a real browser that a run of more than 50 games finishes after the network is switched off partway. The old site still works.
 
 - [ ] **Step 6: Commit** `Run games in one background worker`
 
@@ -407,21 +421,24 @@ Also test that:
 ### Task 5: New look, navigation and home
 
 **Files:**
-- Create: `resources/public/css/site.css`, `resources/public/fonts/`, `views/shell.cljs`, `views/parts.cljs`, `views/board.cljs`, `views/home.cljs`, `sample.cljs`, `e2e/server.js`, `e2e/site.spec.js`, `playwright.config.js`
-- Modify: `index.html`, `routes.cljs`, `core.cljs`, `firebase.json`, `package.json`, `pr-build.yml`
+- Create: `resources/public/css/site.css`, `resources/public/css/old.css`, `resources/public/fonts/`, `views/shell.cljs`, `views/parts.cljs`, `views/board.cljs`, `views/home.cljs`, `sample.cljs`, `e2e/server.js`, `e2e/site.spec.js`, `playwright.config.js`
+- Modify: `index.html`, `routes.cljs`, `core.cljs`, `firebase.json`, `package.json`, `package-lock.json`, `.gitignore`, `pr-build.yml`
 
 **Interfaces:**
 - Consumes: `strategies/entries`, `results/player-results`, `labels/square-label`
 - Produces, `parts`: `[seat-dot color]`, `[win-bars rows fair-rate]` (rows from `player-results`), `[section title body]` (expandable), `[tabs {:selected :on-select :items [[key label]]}]`
 - Produces, `board`: `[board {:frame :players :heat}]`; `:heat` is nil or 40 counts, `:frame` may be nil
-- Produces, `routes`: `:home "/"`, `:showdown "/showdown"`, `:watch "/watch"`, `:lab "/lab"`. `/setup` and `/bulk-sim` open Showdown, `/single-game` opens Watch, `/player-lab` opens the Lab, and anything else opens home.
+- Produces, `routes`: `:home "/"`, `:showdown "/showdown"`, `:watch "/watch"`, `:lab "/lab"`. `/setup` and `/bulk-sim` open Showdown, `/single-game` opens Watch, `/player-lab` opens the Lab, and anything else opens home. Until Tasks 6 to 8 replace them, `/showdown` shows the old setup screen with the game mode set to `:bulk`, `/watch` shows it with `:single`, and `/lab` shows the old Lab; `/bulk-sim` and `/single-game` keep showing the old run screens. The `:navigate` effect also accepts the old names: `:battle-opoly` goes home, `:player-lab` to the Lab, and `:setup` to Showdown or Watch by game mode.
 
-- [ ] **Step 1: Set up browser tests.** Add `@playwright/test` pinned to `1.63.0` and `"e2e": "playwright test"`. Two Chromium projects, `phone` (390x844, touch) and `desktop` (1440x900), and a WebKit `iphone` project that is only defined when `process.env.CI` is set. `e2e/server.js` serves `resources/public` and falls back to `index.html`, like the host. In `pr-build.yml`, run `npm run release`, `npx playwright install --with-deps chromium webkit`, then the tests. Don't run `playwright install` in this environment; Chromium is already there.
+- [ ] **Step 1: Set up browser tests.** Add `@playwright/test` pinned to `1.63.0` and `"e2e": "playwright test"`. Two Chromium projects, `phone` (390x844, touch, `isMobile: true`) and `desktop` (1440x900), and a WebKit `iphone` project that is only defined when `process.env.CI` is set. `e2e/server.js` serves `resources/public` and falls back to `index.html`, like the host. Set `timeout: 300000`, since runs take longer than the default 30 seconds. `.gitignore` gets `/test-results/` and `/playwright-report/`. In `pr-build.yml`, run `npm run release`, `npx playwright install --with-deps chromium webkit`, then the tests. Don't run `playwright install` in this environment; Chromium is already there.
 
 - [ ] **Step 2: Write the failing tests**
 
 ```js
-const noSideScroll = async p => expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+// main may be what scrolls, not the page
+const noSideScroll = async p => expect(await p.evaluate(() =>
+  ['html', 'body', '#app', 'main'].map(s => document.querySelector(s))
+    .filter(e => e && e.scrollWidth > e.clientWidth).map(e => e.tagName))).toEqual([])
 
 test('home explains the site and leads to a showdown', async ({page}) => {
   await page.goto('/')
@@ -434,6 +451,7 @@ test('home explains the site and leads to a showdown', async ({page}) => {
 })
 // old links: each of /setup /bulk-sim /single-game /player-lab marks the right navigation item
 // as current; /nope shows home. Old screens still render and work inside the new shell until Tasks 6 to 8.
+// the old setup screens at /showdown and /watch each lead to a finished run
 // navigation items are links: they have an href, and the back button returns to the previous screen
 // every request the home page makes goes to the site itself
 // at 360px wide, no sideways scrolling, and every button is at least 44px tall
@@ -441,7 +459,7 @@ test('home explains the site and leads to a showdown', async ({page}) => {
 
 - [ ] **Step 3: Run `npm run e2e -- --trace off`.** Expected: fails on the heading.
 
-- [ ] **Step 4: Implement.** Port the mockup's CSS to `site.css`, dropping its `#mock` and `.phone` rules and turning its container queries into width queries. Remove Bootstrap from `index.html`. Self-host Jost 600 and Inter 400, 500 and 600 (latin woff2, from the `@fontsource` packages) with their licenses. Load the old styles only on routes that still show old screens. Respect `prefers-reduced-motion`.
+- [ ] **Step 4: Implement.** Port the mockup's CSS to `site.css`, dropping its `#mock` and `.phone` rules and turning its container queries into width queries. Remove Bootstrap from `index.html`. Self-host Jost 600 and Inter 400, 500 and 600 (latin woff2, from the `@fontsource` packages) with their licenses. Copy the `<style>` block in `index.html` and the rules `styles.cljs` generates into `old.css`, with every rule limited to `.old`, the wrapper around old screens, and stop requiring `styles.cljs` from `core.cljs`: as it is, it changes the whole page as soon as it loads. Remove all three stylesheet links from `index.html`. Home's "Watch a game" is a link to `/watch` for now. Respect `prefers-reduced-motion`.
 
   `sample.cljs` holds the real 500-game run (Leo, Shark, 200 wins; Maya, Shark, 182; Nina, Steady, 89; Omar, Impulsive, 27; 2 without a winner) and one mid-game frame with several monopolies and some hotels, from a game recorded with Task 3's code in ClojureScript. In `firebase.json`, send `Cache-Control: no-cache` for `**`, since every address serves the page, so files from different deploys never mix.
 
@@ -455,7 +473,7 @@ test('home explains the site and leads to a showdown', async ({page}) => {
 
 **Files:**
 - Create: `views/setup.cljs`, `views/showdown.cljs`, `effects.cljs`, `test/.../events_test.cljs`
-- Modify: `db.cljs`, `events.cljs`, `subs.cljs`, `routes.cljs`, `e2e/site.spec.js`
+- Modify: `core.cljs`, `db.cljs`, `events.cljs`, `subs.cljs`, `routes.cljs`, `e2e/site.spec.js`
 
 **Interfaces:**
 - Consumes: `table`, `runner/start!`, `results`, `parts/win-bars`
@@ -476,7 +494,8 @@ test('home explains the site and leads to a showdown', async ({page}) => {
 (deftest table-survives-a-reload)         ; the saved table is restored in order at start-up
 (deftest unusable-names-wait)
 ;; typing "" or a taken name keeps the text as a draft with its message, leaves the table alone and blocks
-;; the run; a usable name clears the draft and is saved; removing the player clears it too
+;; the run; a usable name clears the draft and is saved; removing the player clears it too;
+;; when another change frees a taken name, the draft waiting for it is used
 ```
 
 - [ ] **Step 2: Write the failing browser tests**
@@ -484,12 +503,12 @@ test('home explains the site and leads to a showdown', async ({page}) => {
   - 750 games: the warning shows; Stop within 3 seconds of the first result keeps the results and reads "Stopped after N games"
   - Two players on one strategy show as two rows, and "is mostly luck" appears
   - A taken name stays in the box with "That name is taken" and Run is disabled
-  - 100 games with the network switched off after the first result: all 100 finish (desktop only)
-  - During 100 games, the longest gap between animation frames stays under 200ms (desktop only, skipped when `process.env.CI` is set)
+  - 100 games, desktop only, as one test: the network is switched off after the first result and all 100 finish, and the longest gap between animation frames stays under 200ms (the gap isn't checked when `process.env.CI` is set)
+  - Give the expectation that waits for a run to end its own long timeout: 25 games take up to half a minute here, 100 up to two minutes
 
 - [ ] **Step 3: Run both suites.** Expected: the new tests fail.
 
-- [ ] **Step 4: Implement.** Setup copy: "Seats and first turn are random every game, so nobody gets a lasting edge." Build setting controls from `strategies/entry`: a number input, a select or a switch. Seeds come from `rng/new-seed`. Recompute statistics once per `on-results`. Results have "Run it again", "Change players" and "Watch one game". Route `:showdown` to the new screen.
+- [ ] **Step 4: Implement.** Setup copy: "Seats and first turn are random every game, so nobody gets a lasting edge." Build setting controls from `strategies/entry`: a number input, a select or a switch. Seeds come from `rng/new-seed`. Recompute statistics once per `on-results`. Results have "Run it again", "Change players" and "Watch one game", which first sets the table to the players from the run. `core.cljs` requires `effects.cljs`, reads the saved table with `storage/read-edn` and passes it in: `(rf/dispatch-sync [::events/initialize-db saved])`. The event runs it through `table/restore`. Old events the remaining old screens need stay until Tasks 7 and 8. Route `:showdown` to the new screen.
 
 - [ ] **Step 5: Run both suites.** Expected: all pass. Compare with the mockup at both sizes.
 
@@ -501,7 +520,7 @@ test('home explains the site and leads to a showdown', async ({page}) => {
 
 **Files:**
 - Create: `views/chart.cljs`, `views/watch.cljs`
-- Modify: `views/board.cljs`, `db.cljs`, `events.cljs`, `subs.cljs`, `routes.cljs`, `e2e/site.spec.js`, `events_test.cljs`
+- Modify: `views/board.cljs`, `views/home.cljs`, `effects.cljs`, `db.cljs`, `events.cljs`, `subs.cljs`, `routes.cljs`, `e2e/site.spec.js`, `events_test.cljs`
 
 **Interfaces:**
 - Consumes: `setup/player-cards {:ordered? true}`, `board`, `recording/landings`, the run effects
@@ -520,10 +539,11 @@ test('home explains the site and leads to a showdown', async ({page}) => {
   - At the end, Replay shows turn 1 again and ends with the same winner and the same last log entry, with the network switched off
   - Replay isn't in the page before the game ends
   - "New game, same players" plays a different game with the same order
+  - Home's "Watch a game" goes straight to a game with the saved table
 
 - [ ] **Step 3: Run both suites.** Expected: the new tests fail.
 
-- [ ] **Step 4: Implement.** Setup copy: "The top player goes first. Use the arrows to change the order." One column of cards at every width. After a move, focus stays on the same player's arrow. Normal speed is 3 turns a second and Fast is 12. Heat colors are the mockup's five-step ramp from `rgb(207,232,213)` to `rgb(150,28,72)`, on a square root scale, with counts on the squares, ownership markers hidden and a key in the middle. The buttons at the end are Replay, "New game, same players" and "Change players". `:limit` reads "This game reached the turn limit without a winner." and `:error` reads "This game stopped because of an error:" followed by the message.
+- [ ] **Step 4: Implement.** Setup copy: "The top player goes first. Use the arrows to change the order." One column of cards at every width. After a move, focus stays on the same player's arrow. Normal speed is 3 turns a second and Fast is 12. A `:playback/start` and `:playback/stop` effect in `effects.cljs` owns the timer that dispatches `::tick`. Home's "Watch a game" opens `/watch` and dispatches `::watch-game`. Heat colors are the mockup's five-step ramp from `rgb(207,232,213)` to `rgb(150,28,72)`, on a square root scale, with counts on the squares, ownership markers hidden and a key in the middle. The buttons at the end are Replay, "New game, same players" and "Change players". `:limit` reads "This game reached the turn limit without a winner." and `:error` reads "This game stopped because of an error:" followed by the message.
 
 - [ ] **Step 5: Run both suites.** Expected: all pass. Compare with the mockup at both sizes, with the heat map on and off.
 
@@ -561,9 +581,9 @@ Browser tests:
 
 - [ ] **Step 2: Run both suites.** Expected: the new tests fail.
 
-- [ ] **Step 3: Implement.** Your player is `{:id "you" :name "You" :strategy :custom}`, with three named opponents whose names and strategies can be changed. Say that your player gets a random seat each game. Keep the comparison thresholds from `views_simple.cljs` (1.2, 1.0, 0.8). Keep all of today's editor features. Save code as it changes, at most once a second. Switching tabs hides the editor instead of removing it. Near the editor: "Your code starts fresh every 50 games, so it can't remember anything for longer than that."
+- [ ] **Step 3: Implement.** Your player is `{:id "you" :name "You" :strategy :custom}`, with three named opponents whose names and strategies can be changed. Say that your player gets a random seat each game. Keep the comparison thresholds from `views_simple.cljs` (1.2, 1.0, 0.8). Keep all of today's editor features. Results also show every section of `results/report`, as Showdown does; today's Lab shows the whole report. Save code as it changes, at most once a second, and when leaving the screen. Switching tabs hides the editor instead of removing it. Near the editor: "Your code starts fresh every 50 games, so it can't remember anything for longer than that."
 
-- [ ] **Step 4: Remove the old site** and its dependencies. `grep -rE "re-com|spade|garden|views-simple|core.async" src deps.edn` finds nothing except core.async in `deps.edn` if the engine needs it. `app.js` no longer contains SCI: compare with `npm run build-report`.
+- [ ] **Step 4: Remove the old site** and its dependencies. `grep -rE "re-com|spade|garden|views-simple|core.async|core.memoize" src deps.edn shadow-cljs.edn resources/public/index.html` finds nothing. The engine brings its own core.async and core.memoize. `app.js` no longer contains SCI: compare with `npm run build-report`.
 
   Update `README.md`: how to run and test the site, how to add a strategy, why the worker is replaced every 50 games, and a known limitation (Lab code can't remember anything for longer than 50 games, and why). Replace its old screenshot.
 
@@ -579,7 +599,7 @@ Browser tests:
 - Create: `e2e/soak.js`
 
 - [ ] **Step 1: Write `e2e/soak.js`.** It plays two 750-game Showdowns in a row in one tab, on the release build in desktop Chrome, logs the tab's memory every 50 games, and fails if it passes 1.5GB, the tab crashes, or fewer than 750 games finish either time.
-- [ ] **Step 2: Run it** on its own. Expected: 750 games twice, under 1.5GB throughout. It takes several minutes, so it isn't part of CI.
+- [ ] **Step 2: Run it** on its own. Expected: 750 games twice, under 1.5GB throughout. It takes about half an hour, so run it in the background; it isn't part of CI. Also run 100 games with four Railroad Barons and two Cautious, the heaviest table found, and record its peak memory.
 - [ ] **Step 3: Go through every screen** at 360, 390, 768 and 1440px on the release build, by keyboard as well, against the mockup and the spec's "Other bugs to fix" list. Fix what differs.
 - [ ] **Step 4: Check the pull request's preview site** loads, and that every address is sent with `no-cache`.
 - [ ] **Step 5: Commit** `Add a long-run memory check` and update the pull request description.

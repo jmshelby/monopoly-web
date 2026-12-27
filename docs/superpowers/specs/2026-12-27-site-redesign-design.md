@@ -103,17 +103,17 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - Stop ends the worker, so it takes effect at once, even while the worker is still starting. Results so far are kept.
 - Each run gets a fresh worker, which is shut down when the run ends.
 - **A fresh worker every 50 games.** Within a run, the worker is ended after 50 games and a new one carries on with the rest. Only one is ever alive. Visitors see one continuous run. The 50 is set in one place.
-- **The worker is downloaded once.** The page fetches its script when Showdown, Watch or the Lab opens, and starts every worker from that copy. Losing the connection, or a new version of the site going live, doesn't break a run.
+- **The worker is downloaded once.** The page fetches its script when Showdown, Watch or the Lab opens, and starts every worker from that copy. Losing the connection, or a new version of the site going live, doesn't break a run. If a page left open across an update downloads a newer worker than it can use, it says "The site was updated. Reload the page and try again."
 - Starting any run stops the one in progress, which keeps its results so far. Moving to another screen doesn't stop a run.
 - Each run has an id. Results from a stopped or replaced run are ignored.
 - If the worker fails, the run ends with a message and keeps the results so far.
 - Statistics are recomputed a few times a second at most, instead of after every game.
 
-**Why every 50 games.** An unlimited cache in the core library grows by roughly 5MB per game ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). With one long-lived worker, a test run crashed the tab soon after 750 games, at about 4.5GB. Ending a worker frees its memory: four 50-game runs in a row stayed at 535 to 621MB, against 1,401MB when the workers were kept. Fixing the cache itself stays out of scope.
+**Why every 50 games.** An unlimited cache in the core library grows by roughly 5MB per game ([details on PR #11](https://github.com/jmshelby/monopoly-web/pull/11#issuecomment-8127360794)). With one long-lived worker, a test run crashed the tab soon after 750 games, at about 4.5GB. Ending a worker frees its memory: four 50-game runs in a row stayed at 535 to 621MB, against 1,401MB when the workers were kept. Memory depends on the players: the heaviest table found, four Railroad Barons and two Cautious, peaked at 1,326MB. Fixing the cache itself stays out of scope.
 
 **Known shortcoming.** Lab code restarts with each new worker, so a player that keeps a tally across games starts over every 50. Today a tally lasts the whole run. This is accepted until the cache is fixed; giving player logic a proper memory is separate, later work. `README.md` lists it.
 
-**Run sizes.** 25, 50, 100, 250, 500 or 750 games (100 by default). The Lab takes any number from 1 to 750. Choosing 500 or more shows a small warning: "Big runs can take several minutes, especially on a phone."
+**Run sizes.** 25, 50, 100, 250, 500 or 750 games (100 by default). The Lab takes any number from 1 to 750. Choosing 500 or more shows a small warning: "Big runs can take 10 minutes or more, and longer on a phone."
 
 ## Other bugs to fix
 
@@ -141,10 +141,12 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - **Heat map** counts come from the `:after-cell` of the game's `:move` transactions, sent with the recording.
 - **Statistics** other than per-player wins still come from the engine's `calculate-statistics`, fed the compact results.
 - **Charts and the board** are hand-drawn SVG, with no chart library.
-- **The log** comes from the engine's `print-transaction-log`, with names in place of seat letters. It has three known problems, all logged in the core library. The site works around each in one file, `game/log.cljs`:
+- **The log** comes from the engine's `print-transaction-log`, with names in place of seat letters. It has these known problems, all logged in the core library. The site works around each in one file, `game/log.cljs`:
   - It misses monopolies formed by auctions and most formed by bankruptcies ([#45](https://github.com/jmshelby/monopoly/issues/45)). The site finds them by comparing who owns each group before and after every step.
   - It shows the wrong amount for house and hotel repair cards ([#46](https://github.com/jmshelby/monopoly/issues/46)). The site adds the payments up.
-  - It prints raw data for mortgages lifted, mortgaged properties changing hands and buildings sold off, and for leaving jail on a double ([#47](https://github.com/jmshelby/monopoly/issues/47)). The site writes that text itself.
+  - It prints raw data for mortgages lifted, mortgaged properties changing hands and buildings sold off, and has raw or misleading text for hotels, jail rolls and bank payments ([#47](https://github.com/jmshelby/monopoly/issues/47)). The site writes that text itself.
+- **Bankruptcy to the bank** leaves the player's cash behind in the engine ([#48](https://github.com/jmshelby/monopoly/issues/48)). The site shows $0 once a player is out.
+- **Trades can split a group that has houses** ([#49](https://github.com/jmshelby/monopoly/issues/49)), and very rarely that ends a game with an error. The site reports it, and a showdown carries on.
 - **Core problems found along the way** are logged in the core repository with the site's workaround described, and worked around here. Core isn't changed.
 - **Files.** Split the single views file by screen, with shared parts apart. Remove the unused `views.cljs` and re-com with its styles.
 - **Addresses.** New ones are `/showdown`, `/watch` and `/lab`. Existing links (`/setup`, `/single-game`, `/bulk-sim`, `/player-lab`) keep working.
@@ -154,7 +156,7 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - Unit tests for recorded games, landing counts, per-player results with a repeated strategy, unique names, turn order, strategy settings, compact results, big moments, games-count validation and ignoring stale runs, run on every pull request.
 - Browser tests at 390px and 1440px that watch a game, replay it, toggle the heat map, run and stop a showdown, lose the connection during a run, run Lab code, and show a Lab error. No sideways scrolling on any screen. On GitHub they also run in WebKit, Safari's engine.
 - A 100-game showdown finishes with no page freeze over 200ms. This is measured by hand, since shared machines make timing unreliable.
-- A 750-game showdown finishes in desktop Chrome with the tab under 1.5GB throughout. This is run by hand before release, since it takes minutes.
+- A 750-game showdown finishes in desktop Chrome with the tab under 1.5GB throughout. This is run by hand before release, since it takes 11 to 14 minutes.
 
 ## Order of work
 
