@@ -1,0 +1,30 @@
+(ns jmshelby.monopoly-web.labels-test
+  (:require
+   [cljs.test :refer [deftest is]]
+   [jmshelby.monopoly.definitions :as defs]
+   [jmshelby.monopoly-web.labels :as l]))
+
+(deftest property-labels
+  (is (= "Park Place" (l/property-label :park-place)))
+  (is (= "Boardwalk" (l/property-label :boardwalk)))
+  (is (= "B&O Railroad" (l/property-label :b&o-railroad)))
+  (is (= "St. Charles Place" (l/property-label :st-charles-place)))
+  (is (= "St. James Place" (l/property-label :st-james-place)))
+  (is (= "States Ave" (l/property-label :states-ave))))
+
+(deftest square-labels
+  (is (= ["Go" "Mediterranean Ave" "Community Chest" "Baltic Ave" "Income Tax" "Reading Railroad"
+          "Oriental Ave" "Chance"]
+         (map l/square-label (range 8))))
+  (is (= ["Jail" "Free Parking" "Go to Jail" "Luxury Tax" "Boardwalk"]
+         (map l/square-label [10 20 30 38 39])))
+  (is (every? string? (map l/square-label (range 40)))))
+
+(deftest property-names-in-text
+  (is (= "Leo purchases New York Ave for $200" (l/fix-names "Leo purchases new york ave for $200")))
+  (is (= "Leo trades B&O Railroad, St. James Place and Boardwalk"
+         (l/fix-names "Leo trades b&o railroad, st-james-place and boardwalk")))
+  (is (= "Advance to Boardwalk" (l/fix-names "Advance to Boardwalk")))
+  (is (= "a boardwalker on park places" (l/fix-names "a boardwalker on park places")))
+  (doseq [{:keys [name]} (:properties defs/board)]
+    (is (= (l/property-label name) (l/fix-names (cljs.core/name name))))))

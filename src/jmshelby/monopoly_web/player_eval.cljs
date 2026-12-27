@@ -3,6 +3,8 @@
    [sci.core :as sci]
    [clojure.set :as set]
    [clojure.string]
+   [clojure.walk :as walk]
+   [jmshelby.monopoly.rng :as rng]
    [jmshelby.monopoly.util :as util]
    [jmshelby.monopoly.core :as core]))
 
@@ -25,8 +27,14 @@
         ;; Define the set functions map once
         set-fns {'difference set/difference
                  'union set/union
-                 'intersection set/intersection}]
-    (sci/init {:namespaces {'clojure.set set-fns
+                 'intersection set/intersection}
+        ;; Randomness that repeats from a game's seed
+        random-fns {'rand rng/rand
+                    'rand-int rng/rand-int
+                    'rand-nth rng/rand-nth
+                    'shuffle rng/shuffle}]
+    (sci/init {:namespaces {'clojure.core random-fns
+                            'clojure.set set-fns
                             'set set-fns  ;; Add alias
                             'jmshelby.monopoly.util util-fns
                             'util util-fns}  ;; Add alias
@@ -35,18 +43,67 @@
 
 (defn- strip-ns-form
   "Remove the ns form from the code string since we provide namespaces via SCI context.
-   This is a simple heuristic that removes everything from (ns to the first line that starts with (def"
+   This is a simple heuristic that removes everything before the first line that starts with (def.
+   Line breaks stay, so that errors give the right line numbers."
   [code-str]
-  (let [;; Find the first (defn, (defn-, (def, etc after the ns form
-        first-def-idx (or (clojure.string/index-of code-str "\n(def")
-                          ;; If no newline before def, try without newline
-                          (clojure.string/index-of code-str "(def"))
-        ;; If we found a def, take everything from there onwards
-        result (if first-def-idx
-                 (subs code-str first-def-idx)
-                 ;; Otherwise just try removing the ns form with a simple regex
-                 (clojure.string/replace code-str #"(?s)^\s*\(ns\s+.*?\n\n" ""))]
-    (clojure.string/trim result)))
+  (let [blank (fn [s] (clojure.string/replace s #"[^\n]" ""))
+        first-def-idx (->> [(.search code-str #"(?m)^\(def")
+                            ;; If no line starts with a def, try anywhere
+                            (.indexOf code-str "(def")]
+                           (remove neg?)
+                           first)]
+    (if first-def-idx
+      (str (blank (subs code-str 0 first-def-idx)) (subs code-str first-def-idx))
+      ;; Otherwise just try removing the ns form with a simple regex
+      (clojure.string/replace code-str #"(?s)^\s*\(ns\s+.*?\n\n" blank))))
+
+(defn- thrown-text
+  "Describes something thrown that has no message of its own."
+  [thrown]
+  (if (or (string? thrown) (instance? js/Error thrown))
+    (str thrown)
+    ;; Limited, because it could be as big as the whole game state
+    (binding [*print-level* 3
+              *print-length* 5]
+      (pr-str thrown))))
+
+(defn- describe-error
+  "What went wrong in player code, as {:message :line}. The line is nil when it isn't known."
+  [e]
+  (let [{:keys [line] :edamame/keys [opened-delimiter-loc]} (ex-data e)
+        message (str (ex-message e))]
+    {:message (if (= "" message)
+                (thrown-text (or (ex-cause e) e))
+                message)
+     ;; A bracket that's never closed is only noticed at the end of the code,
+     ;; so point to where it was opened
+     :line (or (:row opened-delimiter-loc) line)}))
+
+(defn- with-readable-errors
+  "The decide function, throwing only errors with a message that names the line, if it's known."
+  [decide-fn]
+  (fn [game-state player-id method params]
+    (try
+      ;; Realize lazy parts of the decision here, or their errors would escape this
+      (walk/postwalk identity (decide-fn game-state player-id method params))
+      (catch :default e
+        (let [{:keys [message line]} (describe-error e)]
+          (throw (ex-info (str message (when line (str " (line " line ")"))) {} e)))))))
+
+(defn compile-player
+  "Turn player code into {:decide f}, or {:error {:message :line}} if there's something wrong with it."
+  [code-str]
+  (try
+    (let [ctx (create-sci-context)]
+      ;; Random values set while the code loads are the same every time it's loaded
+      (binding [rng/*rng* (rng/make 0)]
+        (sci/eval-string* ctx (strip-ns-form code-str)))
+      (let [decide-fn (sci/eval-string* ctx "(some-> (resolve 'decide) deref)")]
+        (if (fn? decide-fn)
+          {:decide (with-readable-errors decide-fn)}
+          {:error {:message "Your code needs a function called decide." :line nil}})))
+    (catch :default e
+      {:error (describe-error e)})))
 
 ;; Evaluate player code and extract the decide function
 (defn eval-player-code
