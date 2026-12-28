@@ -6,7 +6,7 @@ Watch computer players with different strategies play Monopoly, in your browser.
 
 ![A game in Watch: the board, with the net worth of each player beside it](docs/watch.png)
 
-- **Showdown** plays up to 750 games between the same players and shows who wins the most.
+- **Showdown** plays up to 10,000 games (2,500 on a phone or tablet) between the same players and shows who wins the most.
 - **Watch** shows one game, turn by turn.
 - **Lab** is for writing your own player in Clojure and running it against others.
 
@@ -28,7 +28,7 @@ npm test         # unit tests, in Node
 
 npx playwright install chromium    # once
 npm run release && npm run e2e     # browser tests, on the built site
-node e2e/soak.js                   # speed and memory of two runs of 750 games; options are in the file
+node e2e/soak.js                   # speed and memory of two runs of 1,000 games; options are in the file
 ```
 
 ## Adding a strategy

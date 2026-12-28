@@ -279,8 +279,8 @@ dd { margin: 0 0 0 auto; text-align: right; text-wrap: balance; font-variant-num
 .ord { grid-column: 3 / 5; justify-self: end; display: flex; gap: 4px; margin-right: 4px; }
 .ord button { width: 44px; padding: 0; }
 .ord button:disabled { opacity: .35; }
-.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(2.6em, 1fr)); gap: 6px; max-width: 420px; }
-.chips button { padding: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 480px; }
+.chips button { flex: 1 0 auto; min-width: 2.6em; max-width: 6em; padding: 0 .5em; }
 .chips [aria-pressed=true] { background: var(--mint); color: var(--bg); }
 .act {
   position: sticky;
@@ -306,6 +306,7 @@ main :has(> .act) > :not(.act) :is(button, select, input) { scroll-margin-bottom
 .setting :is(input, select) { flex: none; width: 130px; }
 .seat .sw { justify-content: space-between; color: inherit; font-size: 16px; font-weight: 400; }
 .results { gap: 20px; }
+.pace { font-variant-numeric: tabular-nums; }
 .results :is(h1, h2) { text-wrap: balance; }
 .top h1 { flex: 1 1 260px; overflow-wrap: anywhere; }
 .results .panel.row p { flex: 1 1 220px; }

@@ -8,6 +8,7 @@
   (:require
    [clojure.edn :as edn]
    [jmshelby.monopoly-web.config :as config]
+   [jmshelby.monopoly-web.device :as device]
    [jmshelby.monopoly-web.version :as version]))
 
 ;; ======= The worker's script =================
@@ -58,15 +59,13 @@
 
 (defn pool-size
   "How many workers to use at most, on a device with this many cores. One
-  core is left for the page. Phones and tablets have less memory, and get
-  hot."
+  core is left for the page."
   [cores touch?]
   (cond-> (max 1 (dec cores))
     touch? (min 2)))
 
 (defn- default-pool-size []
-  (pool-size js/navigator.hardwareConcurrency
-             (.-matches (js/matchMedia "(pointer: coarse)"))))
+  (pool-size js/navigator.hardwareConcurrency (device/touch?)))
 
 (defn- games
   "What the workers of a run have to do, one message each."

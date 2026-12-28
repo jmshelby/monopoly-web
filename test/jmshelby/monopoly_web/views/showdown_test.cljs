@@ -43,16 +43,17 @@
     (is (re-find #"computer players" html))
     (is (re-find #"strategy for each: how it buys, builds and trades" html))
     (is (str/includes? html "Seats and first turn are random every game, so nobody gets a lasting edge."))
-    (is (= [["false" "25"] ["false" "50"] ["true" "100"] ["false" "250"] ["false" "500"] ["false" "750"]]
-           (map rest (re-seq #"aria-pressed=\"(\w+)\"[^>]*>(\d+)<" html))))
+    (is (= [["false" "25"] ["true" "100"] ["false" "250"] ["false" "1,000"]
+            ["false" "2,500"] ["false" "5,000"] ["false" "10,000"]]
+           (map rest (re-seq #"aria-pressed=\"(\w+)\"[^>]*>([\d,]+)<" html))))
     (is (re-find #"<button[^>]*>Run 100 games" html))
     (is (not (re-find #"Goes first" html))))
   (testing "any of the big runs can be picked"
     (dispatch [::events/set-games 250])
     (is (not (str/includes? (screen) "Big runs")))
-    (doseq [games [500 750]]
+    (doseq [[games text] {1000 "1,000", 10000 "10,000"}]
       (dispatch [::events/set-games games])
-      (is (str/includes? (screen) (str "Run " games " games")))))
+      (is (str/includes? (screen) (str "Run " text " games")))))
   (testing "a name that can't be used blocks the run"
     (is (not (re-find #"<button[^>]*disabled=\"\"[^>]*>Run|another name" (screen))))
     (dispatch [::events/type-name "a" "Nina"])
@@ -82,6 +83,26 @@
            (all #"<summary>(.*?)</summary>" html)))
     (testing "the bars don't change places"
       (is (= ["Leo" "Maya" "Nina"] (all #"<span>(\w+)<small>" html))))))
+
+(deftest time-and-speed
+  (let [speed (fn [] (second (re-find #"<p class=\"[^\"]*pace[^\"]*\">(.*?)</p>" (screen))))
+        run-for (fn [ms & winners]
+                  (dispatch [::events/start-showdown])
+                  (swap! app-db update-in [:showdown :started-at] - ms)
+                  (dispatch [::events/run-results (get-in @app-db [:run :id]) (apply wins winners)]))]
+    (run)
+    (is (= "0 done" (speed)))
+    (run-for 2000 "a" "b" "a")
+    (is (re-find #"^3 done · 2 seconds · 1.5 games a second$" (speed)))
+    (testing "stay when the run is over, without the time since the last game"
+      (swap! app-db update-in [:showdown :started-at] - 60000)
+      (end :stopped)
+      (is (= "3 games in 2 seconds · 1.5 games a second" (speed)))
+      (is (< 1.9 (get-in @app-db [:showdown :stats :duration-seconds]) 2.1)))
+    (testing "but not when no game was finished"
+      (dispatch [::events/start-showdown])
+      (end :stopped)
+      (is (nil? (speed))))))
 
 (deftest when-its-done
   (run "c" nil "c" "a")

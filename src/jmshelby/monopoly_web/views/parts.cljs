@@ -6,7 +6,7 @@
    [reagent.dom :as rdom]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
-   [jmshelby.monopoly-web.labels :refer [number]]
+   [jmshelby.monopoly-web.labels :refer [counted number]]
    [jmshelby.monopoly-web.subs :as subs]))
 
 (defn seat-color
@@ -82,7 +82,7 @@
                   :on-click #(change-and-focus! event focus))
    label])
 
-(defn- stop-button
+(defn stop-button
   "If the run ends by itself while the keyboard is here, the title gets it, as
   this button goes away."
   [title-id]
@@ -97,20 +97,25 @@
     (fn [title-id]
       [button {} [::events/stop-run] title-id "Stop"])}))
 
+(defn pace
+  "How long the games took and how fast they went, while they run and after."
+  [{:keys [status results elapsed-ms]}]
+  (let [games (count results)
+        pace  (results/pace games elapsed-ms)]
+    (if (= :running status)
+      [:p.pace.dim.sm (str (number games) " done" (when (pos? games) (str " · " pace)))]
+      (when (pos? games)
+        [:p.pace.dim.sm (str (counted games "game") " in " pace)]))))
+
 (defn progress
-  "How far a run is, and a button to stop it. title-id is the element that the
-  keyboard goes to when the run is over."
-  [done total title-id]
-  [:<>
-   [:div.bar {:role           "progressbar"
-              :aria-label     "Games done"
-              :aria-valuemin  0
-              :aria-valuemax  total
-              :aria-valuenow  done}
-    [:i {:style {:width (str (/ (* 100 done) total) "%")}}]]
-   [:p.dim (str (number done) " done")]
-   [:div.row
-    [stop-button title-id]]])
+  "How far a run is. pace goes under it."
+  [done total]
+  [:div.bar {:role           "progressbar"
+             :aria-label     "Games done"
+             :aria-valuemin  0
+             :aria-valuemax  total
+             :aria-valuenow  done}
+   [:i {:style {:width (str (/ (* 100 done) total) "%")}}]])
 
 (defn modified?
   "True for a click or key press with another key held down. Those are for the

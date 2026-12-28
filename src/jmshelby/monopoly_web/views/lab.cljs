@@ -4,9 +4,10 @@
    [re-frame.core :as re-frame]
    [reagent.core :as r]
    [reagent.dom :as rdom]
+   [jmshelby.monopoly-web.device :as device]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
-   [jmshelby.monopoly-web.labels :refer [counted]]
+   [jmshelby.monopoly-web.labels :refer [counted number]]
    [jmshelby.monopoly-web.player-templates :as templates]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.subs :as subs]
@@ -145,7 +146,11 @@
      [:h2 {:id title-id :tab-index -1 :aria-live "polite"}
       (if running? (str "Running " (counted total "game")) "Results")]
      (when running?
-       [parts/progress (count results) total title-id])
+       [parts/progress (count results) total])
+     [parts/pace lab]
+     (when running?
+       [:div.row
+        [parts/stop-button title-id]])
      (when message
        [:p {:class (if (= :failed status) "warn" "dim"), :role "status"}
         message (when line (str " (line " line ")"))])
@@ -169,7 +174,7 @@
 
 (defn- top-bar [{:keys [games opponents status]} editor]
   (let [amount   (events/parse-games games)
-        problem  (or (when-not amount "Enter a number from 1 to 750")
+        problem  (or (when-not amount (str "Enter a number from 1 to " (number (device/max-games))))
                      (setup/which-names-to-fix "Opponent" opponents @(re-frame/subscribe [::subs/opponent-errors])))
         running? (= :running status)]
     [:div.labbar
@@ -179,7 +184,7 @@
      [:label "Games"
       [:input {:type             "number"
                :min              1
-               :max              750
+               :max              (device/max-games)
                :value            games
                :on-change        #(re-frame/dispatch [::events/set-lab-games (.. % -target -value)])
                :aria-invalid     (nil? amount)

@@ -63,9 +63,25 @@
       (is (= {:status :running :results [] :stats nil}
              (select-keys (showdown) [:status :results :stats]))))
     (testing "with as many games, whatever was chosen since"
-      (dispatch ::events/set-games 750)
+      (dispatch ::events/set-games 10000)
       (is (= 25 (count (:seeds (:job (asked-for :run/start (dispatch ::events/repeat-showdown)))))))
       (is (= 25 (:total (showdown)))))))
+
+(deftest statistics-wait-for-enough-new-results
+  (dispatch ::events/start-showdown)
+  (let [add!    (fn [n] (dispatch ::events/run-results (run-id) (apply wins (repeat n "a"))))
+        counted (fn [] [(count (:results (showdown))) (:total-games (:stats (showdown)))])]
+    (add! 1000)
+    (is (= [1000 1000] (counted)))
+    (add! 49)
+    (is (= [1049 1000] (counted)))
+    (add! 1)
+    (is (= [1050 1050] (counted)))
+    (add! 2)
+    (is (= [1052 1050] (counted)))
+    (testing "and never leave any out at the end"
+      (dispatch ::events/run-ended (run-id) {:status :stopped})
+      (is (= [1052 1052] (counted))))))
 
 (deftest stale-results-are-ignored
   (dispatch ::events/start-showdown)
@@ -546,9 +562,15 @@
 (defn- opponents [] (:opponents (lab)))
 (defn- lab-errors [] (vals (subscribed ::subs/opponent-errors)))
 
+(deftest fewer-games-on-a-phone
+  (set! js/globalThis.matchMedia (fn [_] #js {:matches true}))
+  (try
+    (is (= [2500 nil] (map events/parse-games ["2500" "2501"])))
+    (finally (js-delete js/globalThis "matchMedia"))))
+
 (deftest number-of-games-in-the-lab
-  (is (= [1 750 100] (map events/parse-games ["1" "750" " 100 "])))
-  (is (every? nil? (map events/parse-games ["" "0" "751" "2.5" "abc" "-3"]))))
+  (is (= [1 10000 100] (map events/parse-games ["1" "10000" " 100 "])))
+  (is (every? nil? (map events/parse-games ["" "0" "10001" "2.5" "abc" "-3"]))))
 
 (deftest a-lab-run
   (dispatch ::events/set-lab-games " 5 ")

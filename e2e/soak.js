@@ -5,7 +5,7 @@
 //   npm run release && node e2e/soak.js
 //
 // Options, with what they are if left out:
-//   --games 750       games in a run: 25, 100, 250, 500 or 750 (any number in the Lab)
+//   --games 1000      games in a run: one of the site's choices (any number in the Lab)
 //   --runs 2          runs, one after another
 //   --workers         at most this many workers (left out: what the site picks)
 //   --table ordinary  or heavy: six players, whose games take the longest
@@ -17,7 +17,7 @@ const {chromium} = require('playwright')
 
 const {values: options} = parseArgs({
   options: {
-    games: {type: 'string', default: '750'},
+    games: {type: 'string', default: '1000'},
     runs: {type: 'string', default: '2'},
     workers: {type: 'string'},
     table: {type: 'string', default: 'ordinary'},
@@ -26,6 +26,7 @@ const {values: options} = parseArgs({
 })
 const port = process.env.E2E_PORT || 18528
 const games = Number(options.games)
+const gamesText = games.toLocaleString('en-US')
 const limit = workers => 500 + 150 * workers // MB
 
 const strategies = {
@@ -77,7 +78,7 @@ const play = async (page, browser, click) => {
     await sleep(100)
   }
   const ms = Date.now() - started
-  await page.getByText(options.lab ? /^Your player won/ : `${games}games played`).first().waitFor({timeout: 5000})
+  await page.getByText(options.lab ? /^Your player won/ : `${gamesText}games played`).first().waitFor({timeout: 5000})
   const busy = await page.evaluate(() => window.busy)
   console.log(`All ${games} games finished in ${(ms / 1000).toFixed(1)} s with ${most} workers: ` +
     `${(1000 * games / ms).toFixed(1)} games a second, ${peak} MB at most. ` +
@@ -97,8 +98,8 @@ const main = async () => {
     const soak = async () => {
       await page.goto(`http://localhost:${port}/${options.lab ? 'lab' : 'showdown'}`)
       if (options.lab) await page.getByLabel('Games').fill(String(games))
-      else await page.getByRole('button', {name: String(games), exact: true}).click()
-      const start = options.lab ? 'Run' : `Run ${games} games`
+      else await page.getByRole('button', {name: gamesText, exact: true}).click()
+      const start = options.lab ? 'Run' : `Run ${gamesText} games`
       for (let run = 0; run < Number(options.runs); run++) {
         const name = run && !options.lab ? 'Run it again' : start
         await play(page, browser, () => page.getByRole('button', {name, exact: true}).click())
