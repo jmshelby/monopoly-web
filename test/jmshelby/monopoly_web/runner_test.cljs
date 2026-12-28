@@ -1,6 +1,6 @@
 (ns jmshelby.monopoly-web.runner-test
   (:require
-   [cljs.test :refer [async deftest is]]
+   [cljs.test :refer [async deftest is testing]]
    [clojure.edn :as edn]
    [jmshelby.monopoly-web.runner :as runner]
    [jmshelby.monopoly-web.version :as version]))
@@ -221,6 +221,39 @@
 
 ;; ======= Failures ============================
 
+(defn- ignoring-errors [f]
+  (try (f) (catch :default _)))
+
+(deftest the-end-comes-once-even-if-the-page-has-errors
+  (async test-done
+    (let [endings {:stopped #((:stop! %))
+                   :done    #(reply! % finished)
+                   :failed  #(reply! % {:type :error :message "bad" :line 1})}
+          start   (fn [throws]
+                    (let [events (atom [])
+                          note   (fn [kind]
+                                   (fn [value]
+                                     (swap! events conj [kind value])
+                                     (when (throws kind)
+                                       (throw (js/Error. "a mistake on the page")))))]
+                      (assoc (start {:on-results (note :results) :on-end (note :end) :flush-ms 10000})
+                             :events events)))
+          runs    (doall (for [status (keys endings)
+                               throws [#{:results} #{:end} #{:results :end}]]
+                           [status throws (start throws)]))]
+      (in-order test-done
+        #(wait 0)
+        (fn []
+          (doseq [[status throws run] runs]
+            (testing (str status " when these throw: " throws)
+              (reply! run ready (result :a))
+              (ignoring-errors #((endings status) run))
+              (is (= [:results [:a]] (first @(:events run))))
+              (is (= [status] (map :status (ends run))))
+              (is (zero? (alive run)))
+              (ignoring-errors (:stop! run))
+              (is (= 2 (count @(:events run)))))))))))
+
 (deftest failures-end-the-run
   (async test-done
     (let [js-error  js/console.error
@@ -260,7 +293,7 @@
             (is (zero? (alive run)))))))))
 
 (def ^:private stuck
-  (failed "A game ran longer than 30 seconds, so the run was stopped."))
+  (failed "The run got stuck for 30 seconds, so it was stopped."))
 
 (deftest a-stuck-game-times-out
   (async test-done
@@ -353,6 +386,9 @@
                            #(js/Promise.resolve
                              (js/Response. "\n<!DOCTYPE html>\n<html></html>"
                                            #js {:headers #js {"content-type" "text/html"}}))
+                           #(js/Promise.resolve (js/Response. nil #js {:status 204}))
+                           (script "")
+                           (script "\n ")
                            (script "play()")])
           prepare   #(.then (runner/prepare!) (constantly :ready) (constantly :failed))
           run-games #(let [run (start {:prepare runner/prepare! :spawn busy-spawn
@@ -375,15 +411,21 @@
         #(is (= :failed %) "an error from the host")
         prepare
         #(is (= :failed %) "a page instead of the script")
-        #(is (= ["Failed to fetch"
-                 "/js/worker/worker.js gave status 404"
-                 "/js/worker/worker.js isn't a script"]
+        prepare
+        #(is (= :failed %) "no content")
+        prepare
+        #(is (= :failed %) "nothing in it")
+        prepare
+        #(is (= :failed %) "only blanks in it")
+        #(is (= (into ["Failed to fetch"
+                       "/js/worker/worker.js gave status 404"]
+                      (repeat 4 "/js/worker/worker.js isn't a script"))
                 @logged))
         #(js/Promise.all #js [(prepare) (prepare)])
         #(is (= [:ready :ready] (js->clj %)))
-        #(is (= 4 (count @asked-for)))
+        #(is (= 7 (count @asked-for)))
         #(js/Promise.all #js [(run-games 5) (run-games 2)])
         (fn [runs]
           (is (= [2 1] (map #(count @(:workers %)) runs)))
           (is (= [[done] [done]] (map ends runs)))
-          (is (= (repeat 4 "/js/worker/worker.js") @asked-for)))))))
+          (is (= (repeat 7 "/js/worker/worker.js") @asked-for)))))))

@@ -120,7 +120,7 @@ Today games run on the page's own thread, which froze for 6 to 19 seconds at a t
 - Clearing the Lab's games box starts a run of "NaN" games that never finishes.
 - Errors in Lab code only reach the browser console. Show the message, and the line when known.
 - If a custom player throws, the engine's error is counted but not explained; if a run itself throws, progress never completes. Report both.
-- An endless loop in Lab code hangs the tab. In a worker, Stop ends it. A game running longer than 30 seconds is stopped with a message.
+- An endless loop in Lab code hangs the tab. In a worker, Stop ends it. A run that gets stuck for 30 seconds is stopped with a message.
 - Results group players who share a strategy. They become per player.
 - The Lab has no Stop button.
 - Leaving the Lab loses your code. Keep it in the browser, with "Reset to the starter player".

@@ -1,6 +1,6 @@
 (ns jmshelby.monopoly-web.game.play-test
   (:require
-   [cljs.test :refer [deftest is]]
+   [cljs.test :refer [deftest is testing]]
    [clojure.edn :as edn]
    [jmshelby.monopoly.core :as core]
    [jmshelby.monopoly-web.game.play :as play]
@@ -28,6 +28,26 @@
     (is (not-any? #(re-find #"transactions$" (name %)) (keys r)))
     (is (= r (edn/read-string (pr-str r))))
     (is (< (count (pr-str r)) 3000))))
+
+(deftest reports-every-turn
+  (let [asked   (atom [])
+        turns   (atom 0)
+        steady  (strategies/decide-fn :steady {})
+        decide  (fn [state player method params]
+                  (swap! asked conj method)
+                  (steady state player method params))
+        players (mapv #(assoc % :strategy :custom) p)]
+    (is (= (play/play-game players 42 decide)
+           (do (reset! asked [])
+               (play/play-game players 42 decide #(swap! turns inc)))))
+    (is (= {:take-turn @turns} (select-keys (frequencies @asked) [:take-turn])))
+    (is (<= 1 @turns play/max-steps))
+    (testing "and nothing else, as only turns are limited in number"
+      (is (every? (set @asked) [:raise-funds :property-option :auction-bid]))))
+  (testing "for the site's strategies too, without changing the game"
+    (let [turns (atom 0)]
+      (is (= (play/play-game p 42 nil) (play/play-game p 42 nil #(swap! turns inc))))
+      (is (pos? @turns)))))
 
 (deftest seats-are-shuffled
   (with-redefs [play/max-steps 1]

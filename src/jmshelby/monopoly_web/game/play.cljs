@@ -42,12 +42,28 @@
                                         :winning-bid  winning-bid
                                         :participants (mapv seat->id participants)}))))))
 
+(defn- calling-on-turn
+  "This player, calling on-turn whenever it's asked what to do on its turn."
+  [player on-turn]
+  (update player :function
+          (fn [decide]
+            (fn [game-state player-id method params]
+              (when (= :take-turn method)
+                (on-turn))
+              (decide game-state player-id method params)))))
+
 (defn play-game
   "Play one game with the seats shuffled. The same seed plays the same
   game. The :seed in the result is the engine's own: it replays the game
-  with the players already in :seats order."
-  [players seed custom-fn]
-  (binding [rng/*rng* (rng/make seed)]
-    (let [players (rng/shuffle players)]
-      (compact (core/rand-game-end-state (mapv #(spec % custom-fn) players) max-steps)
-               (mapv :id players)))))
+  with the players already in :seats order.
+
+  on-turn is called with nothing before each :take-turn decision. The step
+  limit is also a limit on those, but not on other decisions, so only these
+  show that the game is getting closer to its end."
+  ([players seed custom-fn] (play-game players seed custom-fn (constantly nil)))
+  ([players seed custom-fn on-turn]
+   (binding [rng/*rng* (rng/make seed)]
+     (let [players (rng/shuffle players)]
+       (compact (core/rand-game-end-state (mapv #(calling-on-turn (spec % custom-fn) on-turn) players)
+                                          max-steps)
+                (mapv :id players))))))

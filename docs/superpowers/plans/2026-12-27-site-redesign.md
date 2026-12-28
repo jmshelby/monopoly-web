@@ -17,7 +17,7 @@
 - The page downloads the worker's script once and starts every worker from that copy.
 - Games per run: 25, 50, 100, 250, 500, 750; default 100. Lab: any whole number from 1 to 750, default 100.
 - At 500 games or more, show "Big runs can take 10 minutes or more, and longer on a phone."
-- Games stop at 1,500 steps. A game running longer than 30 seconds is stopped with a message.
+- Games stop at 1,500 steps. A run that gets stuck for 30 seconds is stopped with a message.
 - 2 to 6 players. Names are unique within a table, at most 14 characters.
 - Names in the interface: Showdown, Watch, Lab, strategies. "Replay" is only the button at the end of a watched game that plays it again. "Play" is only the play/pause control. Never "Simulate" or "profile".
 - No screen names a strategy, except through the starting table and the stored sample.
@@ -395,7 +395,7 @@ Also test that:
 ;; a 200 reply that is HTML, which is what the host sends for a missing file, counts as a failure
 (deftest a-stuck-game-times-out)
 ;; :ready then silence for :max-ticks ticks -> {:status :failed
-;;   :message "A game ran longer than 30 seconds, so the run was stopped."}
+;;   :message "The run got stuck for 30 seconds, so it was stopped."}
 (deftest sleeping-is-not-a-timeout)
 ;; the clock jumps an hour between two ticks -> the run continues
 (deftest results-are-batched)

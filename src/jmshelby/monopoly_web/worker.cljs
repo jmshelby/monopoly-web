@@ -24,20 +24,21 @@
   "Plays a job's games, passing each message for the page to post!."
   [{:keys [kind players seeds seed code]} post!]
   (let [{:keys [decide error]} (when code (player-eval/compile-player code))
-        post-result!           (fn [value] (post! {:type :result :value value}))]
+        post-result!           (fn [value] (post! {:type :result :value value}))
+        post-progress!         (at-most-every progress-ms #(post! {:type :progress}))]
     (if error
       (post! (assoc error :type :error))
       (do
         (case kind
           :games (doseq [seed seeds]
-                   (post-result! (play/play-game players seed decide)))
-          :watch (post-result! (recording/record players seed
-                                                 (at-most-every progress-ms #(post! {:type :progress})))))
+                   (post-result! (play/play-game players seed decide post-progress!)))
+          :watch (post-result! (recording/record players seed post-progress!)))
         (post! {:type :finished})))))
 
-(defn- post-to-page! [message]
-  (js/self.postMessage (pr-str message)))
-
 (defn init []
-  (js/self.addEventListener "message" #(run-job! (edn/read-string (.-data %)) post-to-page!))
-  (post-to-page! {:type :ready :version version/id}))
+  (let [post-message (.bind js/self.postMessage js/self)
+        post!        #(post-message (pr-str %))]
+    ;; Taken away from Lab code, whose messages would look like the worker's
+    (set! js/self.postMessage nil)
+    (js/self.addEventListener "message" #(run-job! (edn/read-string (.-data %)) post!))
+    (post! {:type :ready :version version/id})))

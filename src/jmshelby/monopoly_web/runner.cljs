@@ -21,8 +21,9 @@
                  (.text reply)
                  (throw (js/Error. (str script-address " gave status " (.-status reply)))))))
       (.then (fn [text]
-               ;; The host answers with the page when a file is missing
-               (when (re-find #"^\s*<" text)
+               ;; A blank reply would never say it's ready, and the host
+               ;; answers with the page when a file is missing
+               (when-not (re-find #"^\s*[^\s<]" text)
                  (throw (js/Error. (str script-address " isn't a script"))))
                (js/URL.createObjectURL (js/Blob. #js [text] #js {:type "text/javascript"}))))))
 
@@ -99,8 +100,10 @@
                (when-not (:ended? @run)
                  (swap! run assoc :ended? true)
                  (end-worker!)
-                 (flush!)
-                 (on-end {:status status :message message :line line}))))
+                 (try
+                   (flush!)
+                   (finally
+                     (on-end {:status status :message message :line line}))))))
 
             ;; Ticks and not the time, because a phone that sleeps pauses the
             ;; worker and the ticks, but not the clock
@@ -110,7 +113,7 @@
                 (swap! run assoc :ticker
                        (js/setInterval
                         #(when (= max-ticks (vswap! ticks inc))
-                           (end! :failed "A game ran longer than 30 seconds, so the run was stopped." nil))
+                           (end! :failed "The run got stuck for 30 seconds, so it was stopped." nil))
                         tick-ms))))
 
             (receive! [batch {:keys [type value version message line]}]
