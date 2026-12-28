@@ -10,71 +10,6 @@
    [jmshelby.monopoly.core :as core]
    [jmshelby.monopoly-web.decisions :as decisions]))
 
-;; The engine has no repeatable version of these two
-
-(defn- seeded-random-sample
-  ([prob] (filter (fn [_] (< (rng/rand) prob))))
-  ([prob coll] (filter (fn [_] (< (rng/rand) prob)) coll)))
-
-(defn- seeded-random-uuid []
-  (uuid (str/replace "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx" #"[xy]"
-                     (fn [digit]
-                       (.toString (if (= "x" digit)
-                                    (rng/rand-int 16)
-                                    (+ 8 (rng/rand-int 4)))
-                                  16)))))
-
-;; Create a SCI context with the namespaces needed by player code
-(defn create-sci-context []
-  (let [;; Define the utility functions map once
-        util-fns {'player-by-id util/player-by-id
-                  'owned-properties util/owned-properties
-                  'owned-property-details util/owned-property-details
-                  'street-group-counts util/street-group-counts
-                  'potential-house-purchases util/potential-house-purchases
-                  'half util/half
-                  'rcompare util/rcompare
-                  'sum util/sum
-                  'other-players util/other-players
-                  'current-player util/current-player
-                  'has-bail-card? util/has-bail-card?
-                  'unmortgage-cost util/unmortgage-cost
-                  'mortgage-interest-fee util/mortgage-interest-fee}
-        ;; Define the set functions map once
-        set-fns {'difference set/difference
-                 'union set/union
-                 'intersection set/intersection}
-        ;; Randomness that repeats from a game's seed
-        random-fns {'rand rng/rand
-                    'rand-int rng/rand-int
-                    'rand-nth rng/rand-nth
-                    'shuffle rng/shuffle
-                    'random-sample seeded-random-sample
-                    'random-uuid seeded-random-uuid}]
-    (sci/init {:namespaces {'clojure.core random-fns
-                            'clojure.set set-fns
-                            'set set-fns  ;; Add alias
-                            'jmshelby.monopoly.util util-fns
-                            'util util-fns}  ;; Add alias
-               :classes {'js goog/global :allow :all}
-               :bindings {'*ns* (sci/create-ns 'user nil)}})))
-
-(defn- strip-ns-form
-  "Remove the ns form from the code string since we provide namespaces via SCI context.
-   This is a simple heuristic that removes everything before the first line that starts with (def.
-   Line breaks stay, so that errors give the right line numbers."
-  [code-str]
-  (let [blank (fn [s] (str/replace s #"[^\n]" ""))
-        first-def-idx (->> [(.search code-str #"(?m)^\(def")
-                            ;; If no line starts with a def, try anywhere
-                            (.indexOf code-str "(def")]
-                           (remove neg?)
-                           first)]
-    (if first-def-idx
-      (str (blank (subs code-str 0 first-def-idx)) (subs code-str first-def-idx))
-      ;; Otherwise just try removing the ns form with a simple regex
-      (str/replace code-str #"(?s)^\s*\(ns\s+.*?\n\n" blank))))
-
 (def ^:private max-message-length 300)
 
 (defn- cut [s max-length]
@@ -118,6 +53,96 @@
      ;; so point to where it was opened
      :line (or (:row opened-delimiter-loc) line)}))
 
+(defn- readable-error
+  "What went wrong, with the line if it's known."
+  [e]
+  (let [{:keys [message line]} (describe-error e)
+        where (when line (str " (line " line ")"))]
+    (str (cut message (- max-message-length (count where))) where)))
+
+;; The engine has no repeatable version of these two
+
+(defn- seeded-random-sample
+  ([prob] (filter (fn [_] (< (rng/rand) prob))))
+  ([prob coll] (filter (fn [_] (< (rng/rand) prob)) coll)))
+
+(defn- seeded-random-uuid []
+  (uuid (str/replace "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx" #"[xy]"
+                     (fn [digit]
+                       (.toString (if (= "x" digit)
+                                    (rng/rand-int 16)
+                                    (+ 8 (rng/rand-int 4)))
+                                  16)))))
+
+;; Lab code prints to the browser's console, one line for each call. These
+;; two belong to the evaluator, so printing elsewhere on the page is the same.
+(sci/alter-var-root sci/print-fn (constantly (fn [text] (js/console.log text))))
+(sci/alter-var-root sci/print-newline (constantly false))
+
+(defn- never-throwing
+  "This print function, except that it says why if something can't be printed."
+  [print]
+  (fn [& xs]
+    (try
+      (apply print xs)
+      (catch :default e
+        (@sci/print-fn (str "Couldn't print this: " (readable-error e)))))))
+
+(def ^:private print-fns
+  (update-vals (sci/eval-string "{'println println, 'print print, 'prn prn, 'pr pr}")
+               never-throwing))
+
+;; Create a SCI context with the namespaces needed by player code
+(defn create-sci-context []
+  (let [;; Define the utility functions map once
+        util-fns {'player-by-id util/player-by-id
+                  'owned-properties util/owned-properties
+                  'owned-property-details util/owned-property-details
+                  'street-group-counts util/street-group-counts
+                  'potential-house-purchases util/potential-house-purchases
+                  'half util/half
+                  'rcompare util/rcompare
+                  'sum util/sum
+                  'other-players util/other-players
+                  'current-player util/current-player
+                  'has-bail-card? util/has-bail-card?
+                  'unmortgage-cost util/unmortgage-cost
+                  'mortgage-interest-fee util/mortgage-interest-fee}
+        ;; Define the set functions map once
+        set-fns {'difference set/difference
+                 'union set/union
+                 'intersection set/intersection}
+        ;; Randomness that repeats from a game's seed
+        random-fns {'rand rng/rand
+                    'rand-int rng/rand-int
+                    'rand-nth rng/rand-nth
+                    'shuffle rng/shuffle
+                    'random-sample seeded-random-sample
+                    'random-uuid seeded-random-uuid}]
+    (sci/init {:namespaces {'clojure.core (merge random-fns print-fns)
+                            'clojure.set set-fns
+                            'set set-fns  ;; Add alias
+                            'jmshelby.monopoly.util util-fns
+                            'util util-fns}  ;; Add alias
+               :classes {'js goog/global :allow :all}
+               :bindings {'*ns* (sci/create-ns 'user nil)}})))
+
+(defn- strip-ns-form
+  "Remove the ns form from the code string since we provide namespaces via SCI context.
+   This is a simple heuristic that removes everything before the first line that starts with (def.
+   Line breaks stay, so that errors give the right line numbers."
+  [code-str]
+  (let [blank (fn [s] (str/replace s #"[^\n]" ""))
+        first-def-idx (->> [(.search code-str #"(?m)^\(def")
+                            ;; If no line starts with a def, try anywhere
+                            (.indexOf code-str "(def")]
+                           (remove neg?)
+                           first)]
+    (if first-def-idx
+      (str (blank (subs code-str 0 first-def-idx)) (subs code-str first-def-idx))
+      ;; Otherwise just try removing the ns form with a simple regex
+      (str/replace code-str #"(?s)^\s*\(ns\s+.*?\n\n" blank))))
+
 (defn- check-decision [game-state player-id method params decision]
   (when-let [problem (decisions/problem game-state player-id method params decision)]
     (throw (ex-info (str "decide returned " (cut (shown decision) 100) " for " method ". " problem) {}))))
@@ -132,9 +157,7 @@
         (check-decision game-state player-id method params decision)
         decision)
       (catch :default e
-        (let [{:keys [message line]} (describe-error e)
-              where (when line (str " (line " line ")"))]
-          (throw (ex-info (str (cut message (- max-message-length (count where))) where) {} e)))))))
+        (throw (ex-info (readable-error e) {} e))))))
 
 (defn- function-in
   "The function that x is or names, or nil. Follows only a few names, in case they go in circles."

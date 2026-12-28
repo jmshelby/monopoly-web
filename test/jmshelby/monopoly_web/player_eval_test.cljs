@@ -197,6 +197,53 @@
       (is (not-any? :had-exception games))
       (is (= games (play)) flip))))
 
+(defn- logged
+  "The result of f, and what's written to the browser's console during it, one vector for each call."
+  [f]
+  (let [calls  (atom [])
+        before js/console.log]
+    (set! js/console.log (fn [& xs] (swap! calls conj (vec xs))))
+    (try
+      (let [result (f)]
+        [result @calls])
+      (finally
+        (set! js/console.log before)))))
+
+(deftest printing-goes-to-the-console
+  (doseq [[code line] {"(println 1 \"a\" :b)" "1 a :b"
+                       "(print 1 \"a\" :b)"   "1 a :b"
+                       "(prn 1 \"a\" :b)"     "1 \"a\" :b"
+                       "(pr 1 \"a\" :b)"      "1 \"a\" :b"
+                       "(println)"            ""
+                       "(println \"a\\nb\")"   "a\nb"}]
+    (testing code
+      (is (= [7 [[line]]] (logged #(decision (lines code "(defn decide [& _] 7)")))))
+      (is (= [7 [[line]]] (logged #(decision (str "(defn decide [& _] " code " 7)")))))))
+  (testing "in a game"
+    (let [[game calls] (logged #(lab-game (gives :take-turn "(do (println \"Turn of\" player-id) nil)") 1))]
+      (is (= "decide returned nil for :take-turn. It needs an :action." (:exception-message game)))
+      (is (= 1 (count calls)))
+      (is (re-find #"^Turn of [A-C]$" (str (ffirst calls))))))
+  (testing "text can still be collected instead"
+    (is (= ["1\n\"a\"\n" []] (logged #(decision "(defn decide [& _] (with-out-str (println 1) (prn \"a\")))")))))
+  (testing "nothing changes for the rest of the page"
+    (is (= "page\n" (with-out-str
+                      (logged #(decision "(println 1)\n(defn decide [& _] (println 2))"))
+                      (println "page")))))
+  (testing "in the old Lab"
+    (let [[_ calls] (logged #((pe/create-player-fn "(defn decide [& _] (println \"hello\"))") {} "A" :take-turn {}))]
+      (is (some #{["hello"]} calls)))))
+
+(deftest printing-never-throws
+  (doseq [[value line] {"(let [o #js {}] (set! (.-self o) o) o)"  #"^Couldn't print this: .+"
+                        "(map (fn [_] (nth [] 1)) [1])"           #"^Couldn't print this: .+"
+                        "(map (fn [_] (throw \"mine\")) [1])"     #"^Couldn't print this: mine \(line 1\)$"}
+          f            ["println" "print" "prn" "pr"]]
+    (let [[result calls] (logged #(decision (str "(defn decide [& _] (" f " " value ") 7)")))]
+      (is (= 7 result))
+      (is (= 1 (count calls)))
+      (is (re-find line (str (ffirst calls)))))))
+
 (deftest random-ids-look-like-ids
   (let [ids (repeatedly 20 #(decision "(defn decide [& _] (random-uuid))"))]
     (is (every? uuid? ids))
