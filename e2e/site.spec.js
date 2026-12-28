@@ -1506,6 +1506,7 @@ test('Watch can be used with a keyboard', async ({page, isMobile}) => {
   await page.keyboard.press('Tab')
   await expect(slider(page)).toBeFocused()
   await page.keyboard.press('Home')
+  await atTurn(page, 1)
   await page.keyboard.press('ArrowRight')
   await atTurn(page, 2)
   await expect(page.locator('.table > [role=status]')).toHaveText(/^Turn 2, \S+\. ./)
@@ -1515,6 +1516,7 @@ test('Watch can be used with a keyboard', async ({page, isMobile}) => {
   await expect(focused).toHaveText('Pause')
   await expect(page.locator('.table > [role=status]')).toHaveText('')
   await page.keyboard.press('Space')
+  await expect(focused).toHaveText('Play')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Skip to the end')
@@ -1596,10 +1598,11 @@ test('the Lab says what is wrong with the number of games', async ({page, isMobi
     await gamesBox(page).fill(wrong)
     await expect(problem).toBeVisible()
     await expect(button(page, 'Run')).toBeDisabled()
+    // Gone before the next one, or that could be typed before the page is drawn
+    await gamesBox(page).fill(String(most))
+    await expect(problem).toHaveCount(0)
+    await expect(button(page, 'Run')).toBeEnabled()
   }
-  await gamesBox(page).fill(String(most))
-  await expect(problem).toHaveCount(0)
-  await expect(button(page, 'Run')).toBeEnabled()
 })
 
 test('the Lab says what is wrong with the code', async ({page, isMobile}) => {
