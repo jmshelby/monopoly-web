@@ -41,24 +41,37 @@
       (nil? property-name) "It needs a :property-name."
       (not allowed?)       (str "You can't " verb " that property right now."))))
 
+(defn- side-of-trade
+  "One side of a trade as the engine reads it. Throws if it can't be read."
+  [resources]
+  (merge {} resources))
+
+(defn- loose-cards?
+  "The engine accepts these, but can't use the cards later."
+  [resources]
+  (works? #(let [{:keys [cards]} (side-of-trade resources)]
+             (not (or (nil? cards) (set? cards))))))
+
 (defn- can-trade? [player resources]
-  (let [cash (:cash resources)]
-    (and (or (nil? cash)
-             (and (js/Number.isFinite cash) (<= 0 cash)))
-         (works? trade/validate-side player resources))))
+  (works? #(let [{:keys [cash]} (side-of-trade resources)]
+             (and (or (nil? cash)
+                      (and (js/Number.isFinite cash) (<= 0 cash)))
+                  (trade/validate-side player resources)))))
 
 (defn- trade-problem [game-state player {:trade/keys [to-player asking offering]}]
   (let [other (util/player-by-id game-state to-player)]
     (cond
       (nil? to-player)                   "It needs a :trade/to-player."
       (nil? other)                       "There's no player with that :trade/to-player."
+      (loose-cards? asking)              "The :cards in :trade/asking have to be a set."
+      (loose-cards? offering)            "The :cards in :trade/offering have to be a set."
       (not (can-trade? other asking))    "The other player can't trade what's in :trade/asking."
       (not (can-trade? player offering)) "You can't trade what's in :trade/offering.")))
 
 (defn- bid-problem [{:keys [cash]} {:keys [required-bid]} {:keys [bid]}]
-  (when-not (and (js/Number.isInteger bid)
+  (when-not (and (js/Number.isFinite bid)
                  (<= required-bid bid cash))
-    "The :bid has to be a whole number, at least :required-bid and no more than your cash."))
+    "The :bid has to be a number, at least :required-bid and no more than your cash."))
 
 (defn- acquisition-problem [{:keys [properties]} decision]
   (when-not (works? every?

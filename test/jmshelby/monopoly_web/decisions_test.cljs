@@ -90,6 +90,7 @@
                              [{:cash 50} {:properties [:boardwalk] :cards #{}}]
                              [nil {:cash 1500}]
                              [{:cash 0} {:cash 0}]
+                             [() (list [:cash 50])]
                              [{:cash 10.5} {}]]]
     (is (nil? (hint :take-turn turn (offer "B" asking offering)))))
   (is (= "It needs a :trade/to-player." (hint :take-turn turn {:action :trade-proposal})))
@@ -98,19 +99,34 @@
   (testing "a bankrupt player can still own something, so the engine allows it"
     (is (nil? (hint :take-turn turn (offer "C" {} {:cash 1})))))
   (doseq [side [{:cash 1501} {:cash -1} {:cash -0.5 :properties #{}} {:cash ##NaN} {:cash "100"} {:cash :all} {:money 5} {:cards #{:luck}}
-                {:properties #{:nowhere}} {:properties :oriental-ave} 5 '(:cash 5)]]
+                {:properties #{:nowhere}} {:properties :oriental-ave} 5 '(:cash 5)
+                [] (list [:cash -50]) (list [:cash "7"])]]
     (is (= "The other player can't trade what's in :trade/asking." (hint :take-turn turn (offer "B" side {}))))
     (is (= "You can't trade what's in :trade/offering." (hint :take-turn turn (offer "B" {} side)))))
   (is (= "You can't trade what's in :trade/offering."
          (hint built :take-turn turn (offer "B" {} {:properties #{:boardwalk}})))))
 
+(deftest trading-cards
+  (let [card  {:deck :chance :card/effect :retain :card.retain/use :bail}
+        game  (-> game
+                  (assoc-in [:players 0 :cards] #{card})
+                  (assoc-in [:players 1 :cards] #{card}))
+        cards {:cards #{card}}]
+    (is (nil? (hint game :take-turn turn (offer "B" cards {:cards nil}))))
+    (is (nil? (hint game :take-turn turn (offer "B" {} cards))))
+    (testing "anything but a set breaks the engine when the card is used"
+      (doseq [loose [(list card) [card] (filter some? [card]) card]
+              side  [{:cards loose} (list [:cards loose])]]
+        (is (= "The :cards in :trade/asking have to be a set." (hint game :take-turn turn (offer "B" side {}))))
+        (is (= "The :cards in :trade/offering have to be a set." (hint game :take-turn turn (offer "B" {} side))))))))
+
 (deftest bids
   (let [params {:required-bid 110}]
-    (doseq [bid [110 111 1500]]
+    (doseq [bid [110 110.5 111 1500]]
       (is (nil? (hint :auction-bid params {:action :bid :bid bid}))))
     (is (nil? (hint :auction-bid params {:action :decline})))
-    (doseq [bid [nil ##NaN ##Inf 109 1501 120.5 "120" :all [120]]]
-      (is (= "The :bid has to be a whole number, at least :required-bid and no more than your cash."
+    (doseq [bid [nil ##NaN ##Inf 109 109.5 1500.5 1501 "120" :all [120] true]]
+      (is (= "The :bid has to be a number, at least :required-bid and no more than your cash."
              (hint :auction-bid params {:action :bid :bid bid}))))))
 
 (deftest acquiring-mortgaged-properties

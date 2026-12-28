@@ -158,7 +158,7 @@
            [:take-turn "{:action :trade-proposal :trade/to-player \"Z\"}"
             "decide returned {:action :trade-proposal, :trade/to-player \"Z\"} for :take-turn. There's no player with that :trade/to-player."]
            [:auction-bid "{:action :bid :bid ##NaN}"
-            "decide returned {:action :bid, :bid ##NaN} for :auction-bid. The :bid has to be a whole number, at least :required-bid and no more than your cash."]]]
+            "decide returned {:action :bid, :bid ##NaN} for :auction-bid. The :bid has to be a number, at least :required-bid and no more than your cash."]]]
     (is (= message (:exception-message (lab-game (gives method decision) 1)))))
   (testing "a big decision leaves room for what's wrong with it"
     (let [{:keys [exception-message]} (lab-game (gives :take-turn "game-state") 1)]
