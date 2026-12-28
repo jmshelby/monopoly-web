@@ -1,6 +1,6 @@
 (ns jmshelby.monopoly-web.labels
-  "Readable names for squares, properties and color groups, and wording
-  shared by the results and the game log."
+  "Readable names for squares, properties and color groups, and wording that
+  screens share."
   (:require
    [clojure.string :as str]
    [jmshelby.monopoly.definitions :as defs]))
@@ -44,6 +44,15 @@
   made readable."
   [text]
   (str/replace text raw-property-name title-case))
+
+(defn how-tough
+  "A strategy's difficulty, in words that say what's difficult."
+  [difficulty]
+  (case difficulty
+    :easy   "Easy to beat"
+    :medium "Fairly hard to beat"
+    :hard   "Hard to beat"
+    (str/capitalize (name difficulty))))
 
 (defn number
   ([x] (number x 2))

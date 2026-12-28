@@ -1,10 +1,10 @@
 (ns jmshelby.monopoly-web.views.setup
   "The cards for choosing who plays, shared by Showdown and Watch."
   (:require
-   [clojure.string :as str]
    [re-frame.core :as re-frame]
    [reagent.core :as r]
    [jmshelby.monopoly-web.events :as events]
+   [jmshelby.monopoly-web.labels :refer [how-tough join-names]]
    [jmshelby.monopoly-web.strategies :as strategies]
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.table :as table]
@@ -13,17 +13,27 @@
 (defn- typed-value [event]
   (.. event -target -value))
 
-(defn- text-box
-  "An input that shows exactly what's typed until it's left, though what's
-  kept can be different: \"Leo\" for \"Leo \", or a number within its limits."
+(defn text-box
+  "An input that shows exactly what's typed until it's left or Enter is
+  pressed, though what's kept can be different: \"Leo\" for \"Leo \", or a
+  number within its limits."
   [_]
   (let [typed (r/atom nil)]
-    (fn [{:keys [value on-type] :as attributes}]
-      [:input (-> attributes
-                  (dissoc :on-type)
-                  (assoc :value     (or @typed value)
-                         :on-change #(on-type (reset! typed (typed-value %)))
-                         :on-blur   #(reset! typed nil)))])))
+    (fn [{:keys [value on-type on-leave] :as attributes}]
+      (let [leave! (fn []
+                     (reset! typed nil)
+                     (when on-leave
+                       (on-leave)))]
+        [:input (-> attributes
+                    (dissoc :on-type :on-leave)
+                    (assoc :value       (or @typed value)
+                           :on-change   #(on-type (reset! typed (typed-value %)))
+                           :on-blur     (fn [_] (leave!))
+                           :on-key-down (fn [^js event]
+                                          (when (and (= "Enter" (.-key event))
+                                                     ;; Not when it chooses a word, in Japanese for example
+                                                     (not (.. event -nativeEvent -isComposing)))
+                                            (leave!)))))]))))
 
 ;; ======= Settings ============================
 
@@ -86,16 +96,15 @@
 (defn- player-card
   [{:keys [player position table name-draft name-error ordered?]}]
   (let [{:keys [id name color strategy]} player
-        {:keys [label difficulty description settings]} (strategies/entry strategy)
-        shown-name (or name-draft name)
+        {:keys [difficulty description settings]} (strategies/entry strategy)
         neighbors  (concat (drop (inc position) table) (reverse (take position table)))]
-    ;; On a narrow screen, there's no room for both if one of them is long
-    [:li.seat {:class (when (or (< 7 (count shown-name)) (< 9 (count label))) "long")}
+    [:li.seat
      [parts/seat-dot color]
      [text-box {:class            "nm"
                 :type             "text"
-                :value            shown-name
-                :on-type          #(re-frame/dispatch [::events/table-rename id %])
+                :value            (or name-draft name)
+                :on-type          #(re-frame/dispatch [::events/type-name id %])
+                :on-leave         #(re-frame/dispatch [::events/use-names])
                 :auto-complete    "off"
                 :spell-check      false
                 :aria-label       (str "Name of player " (inc position))
@@ -114,9 +123,10 @@
                                        (concat (map (partial element-id "remove") neighbors)
                                                ["add-player"]))}
         "✕"])
-     (when name-error
-       [:p.sm.warn {:id (element-id "name-error" player), :role "alert"} name-error])
-     [:p.dim.sm (str (str/capitalize (clojure.core/name difficulty)) ". " description)]
+     [:div.about
+      (when name-error
+        [:p.sm.warn {:id (element-id "name-error" player), :role "alert"} name-error])
+      [:p.dim.sm (str (how-tough difficulty) ". " description)]]
      (for [setting settings]
        ^{:key (:key setting)} [setting-control player setting])
      (when ordered?
@@ -143,13 +153,28 @@
                       :name-error (errors id)
                       :ordered?   ordered?}])]
      [:div.row
-      (when (< (count table) table/max-players)
-        [:button.quiet {:type     "button"
-                        :id       "add-player"
-                        :on-click #(change-and-focus! [::events/table-add-player]
-                                                      "add-player" "shuffle-strategies")}
-         "Add a player"])
+      ;; Never goes away or loses the keyboard, or one press too many would
+      ;; shuffle all strategies
+      [:button.quiet {:type          "button"
+                      :id            "add-player"
+                      :aria-disabled (= table/max-players (count table))
+                      :on-click      #(re-frame/dispatch [::events/table-add-player])}
+       "Add a player"]
       [:button.quiet {:type     "button"
-                      :id       "shuffle-strategies"
                       :on-click #(re-frame/dispatch [::events/table-shuffle-strategies])}
        "Shuffle strategies"]]]))
+
+(defn names-to-fix
+  "Why the players can't start yet, for beside the button that starts them.
+  It's described by #names-to-fix."
+  []
+  (let [errors    @(re-frame/subscribe [::subs/name-errors])
+        positions (keep-indexed (fn [index {:keys [id]}]
+                                  (when (errors id)
+                                    (inc index)))
+                                @(re-frame/subscribe [::subs/table]))]
+    (when (seq positions)
+      [:p#names-to-fix.sm.warn
+       (if (next positions)
+         (str "Players " (join-names positions) " need other names first.")
+         (str "Player " (first positions) " needs another name first."))])))

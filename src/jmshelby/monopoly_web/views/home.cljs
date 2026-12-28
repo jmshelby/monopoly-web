@@ -1,9 +1,9 @@
 (ns jmshelby.monopoly-web.views.home
   (:require
-   [clojure.string :as str]
    [re-frame.core :as re-frame]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.labels :as labels]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.sample :as sample]
    [jmshelby.monopoly-web.strategies :as strategies]
@@ -64,15 +64,6 @@
       [:p.dim "Follow a single game turn by turn: who owns what, who’s getting rich, and which squares everyone keeps landing on."]
       [:div [:a.button {:href (routes/url-for :watch) :on-click watch-now!} "Watch a game"]]]]))
 
-(defn- how-tough
-  "A strategy's difficulty, in words that say what's difficult."
-  [difficulty]
-  (case difficulty
-    :easy   "Easy to beat"
-    :medium "Fairly hard to beat"
-    :hard   "Hard to beat"
-    (str/capitalize (name difficulty))))
-
 (defn- all-strategies []
   [:section
    [:h2 "The strategies"]
@@ -81,7 +72,7 @@
       ^{:key id}
       [:div.panel
        [:h3 label]
-       [:p.dim.sm (how-tough difficulty)]
+       [:p.dim.sm (labels/how-tough difficulty)]
        [:p.sm description]])]])
 
 (defn- lab []

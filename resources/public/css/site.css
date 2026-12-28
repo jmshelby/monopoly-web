@@ -71,12 +71,12 @@ button, .button {
   cursor: pointer;
 }
 .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-button:disabled { opacity: .5; cursor: default; }
+button:is(:disabled, [aria-disabled=true]) { opacity: .5; cursor: default; }
 .go { background: var(--go); color: #06150d; font-weight: 600; }
 .quiet { background: none; border: 1px solid var(--line); }
 /* Not on touch screens, where it would stay after a tap */
 @media (hover: hover) {
-  :is(button, .button):not(:disabled, [aria-pressed=true], .old *):hover { background: var(--line); }
+  :is(button, .button):not(:disabled, [aria-disabled=true], [aria-pressed=true], .old *):hover { background: var(--line); }
   .go:not(:disabled):hover { background: #7be0a6; }
 }
 select, input[type=number] {
@@ -133,6 +133,7 @@ header a {
 }
 nav { gap: 4px; padding-right: 20px; }
 nav a {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -145,6 +146,10 @@ nav a {
 }
 nav a:hover { color: var(--ink); }
 nav [aria-current=page] { color: var(--ink); background: var(--panel2); }
+/* In the corner, so nothing moves when a run starts or ends */
+.running { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--go); }
+/* Only for screen readers */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main { grid-column: 1 / -1; }
 /* So the bars don't cover what the keyboard moves to */
 main :is(a, button, select, summary, input, textarea, [tabindex]) {
@@ -194,9 +199,12 @@ summary { display: flex; align-items: center; min-height: 52px; font-weight: 500
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; margin-left: auto; color: var(--dim); font-size: 22px; }
 details[open] summary::after { content: "–"; }
-dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; }
-dt { color: var(--dim); }
-dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+details > p:not(:last-child) { margin-bottom: 10px; }
+dl { display: grid; gap: 8px; margin: 0; }
+/* A value goes under its label if there's no room beside it */
+dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+dt { flex: 1 1 0; min-width: min(9em, 100%); color: var(--dim); }
+dd { margin: 0 0 0 auto; text-align: right; text-wrap: balance; font-variant-numeric: tabular-nums; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .tabs button { padding: 0 12px; border-radius: 0; background: none; color: var(--dim); }
@@ -232,39 +240,45 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ======= Setting up players ================ */
 
-.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .seats.line { grid-template-columns: minmax(0, 640px); }
 .seat {
   display: grid;
   grid-template-columns: 14px minmax(0, 2fr) minmax(0, 3fr) 44px;
   gap: 4px 12px;
   align-items: center;
+  align-content: start;
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--panel);
 }
-.seat p { grid-column: 2 / 5; padding-left: 8px; }
+.about { grid-column: 2 / 5; display: grid; padding-left: 8px; }
+/* What's wrong with a name takes the place of the text about the strategy, so nothing moves */
+.about > p { grid-area: 1 / 1; }
+.about > .warn + p { visibility: hidden; }
 .seat .x { padding: 0; background: none; color: var(--dim); }
 .nm {
   width: 100%;
   min-height: 44px;
   padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
   font: 600 18px var(--heading);
 }
-.nm:hover { border-color: var(--line); }
 .pos { grid-column: 2 / 3; padding-left: 8px; color: var(--dim); font: 600 16px var(--heading); }
-.ord { display: flex; gap: 4px; margin-right: 4px; }
+.ord { grid-column: 3 / 5; justify-self: end; display: flex; gap: 4px; margin-right: 4px; }
 .ord button { width: 44px; padding: 0; }
 .ord button:disabled { opacity: .35; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(2.6em, 1fr)); gap: 6px; max-width: 420px; }
+.chips button { padding: 0; }
 .chips [aria-pressed=true] { background: var(--mint); color: var(--bg); }
 .act {
   position: sticky;
   bottom: var(--bottom);
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   padding: 12px 0 max(12px, env(safe-area-inset-bottom));
   background: var(--bg);
@@ -273,47 +287,38 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ======= Showdown ========================== */
 
-.seats { list-style: none; margin: 0; padding: 0; }
 .how-many { display: grid; gap: 8px; }
 .how-many h2 { font-size: 18px; }
-.chips [aria-pressed=true]:hover { background: var(--mint); }
 h1:focus { outline: none; }
-.seat { align-content: start; }
-/* So the button at the bottom doesn't cover what the keyboard moves to either */
-main :has(> .act) > :not(.act) :is(button, select, input) { scroll-margin-bottom: calc(var(--bottom) + 80px); }
+/* So what's at the bottom doesn't cover what the keyboard moves to either */
+main :has(> .act) > :not(.act) :is(button, select, input) { scroll-margin-bottom: calc(var(--bottom) + 112px); }
 .seat :is(.setting, .sw) { grid-column: 2 / 5; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 0 0 8px; }
 .setting span { flex: 1; }
 .setting :is(input, select) { flex: none; width: 130px; }
 .seat .sw { justify-content: space-between; color: inherit; font-size: 16px; font-weight: 400; }
-.seat .ord { grid-column: 3 / 5; justify-self: end; }
 .results { gap: 20px; }
 .results :is(h1, h2) { text-wrap: balance; }
-.results .row h1 { flex: 1 1 260px; overflow-wrap: anywhere; }
+.top h1 { flex: 1 1 260px; overflow-wrap: anywhere; }
 .results .panel.row p { flex: 1 1 220px; }
-/* As high as its longest text, which is there but can't be seen */
-.so-far { display: grid; margin-bottom: 8px; }
-.so-far::after { content: attr(data-longest); visibility: hidden; }
-.so-far > span, .so-far::after { grid-area: 1 / 1; overflow-wrap: anywhere; }
-.wins + p { margin-top: 8px; }
-/* A value goes under its label when there's no room beside it */
-dl { grid-template-columns: minmax(0, 1fr); }
-dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
-dd { margin-left: auto; text-wrap: balance; }
+/* As high as the highest text it can have. Those are there, but can't be seen. */
+.steady { display: grid; }
+.steady > * { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.steady > i::after { content: attr(data-text); visibility: hidden; font-style: normal; }
+h2.steady { margin-bottom: 8px; }
+/* A number can get a few more digits without its label breaking elsewhere */
+.changing dd { min-width: min(7.9em, 100%); }
+.wins ~ p { margin-top: 8px; }
 
+/* There's no room for a long name beside its strategy. That's so for short ones
+   too, or a card would change shape, and move what's under it, with its name. */
 @media (max-width: 960px) {
-  .long .nm { grid-column: 2 / 4; }
-  .long > select { grid-area: 2 / 2 / 3 / 5; width: auto; margin-left: 8px; }
-}
-@media (max-width: 760px) {
-  .chips { display: grid; grid-template-columns: repeat(6, 1fr); }
-  .chips button { padding: 0; }
+  .nm { grid-column: 2 / 4; }
+  .seat > select { grid-area: 2 / 2 / 3 / 5; }
 }
 
 /* ======= Watching a game =================== */
 
 .wrap { position: relative; }
-/* Only for screen readers */
-.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The board leaves room for the buttons under it, in windows that aren't high. */
 .game { display: grid; grid-template-columns: minmax(0, clamp(340px, 100vh - 210px, 560px)) 1fr; gap: 28px; }
@@ -519,7 +524,8 @@ dd { margin-left: auto; text-wrap: balance; }
   .how { gap: 18px; }
 
   .game { gap: 14px; }
-  .act .go { max-width: none; }
+  .act .go { flex-basis: 100%; max-width: none; }
+  .act p { order: -1; }
   .stand { grid-template-columns: 14px 122px 1fr 60px; }
   .list { height: auto; max-height: 320px; }
 
@@ -545,6 +551,9 @@ dd { margin-left: auto; text-wrap: balance; }
 @media (max-height: 500px) and (orientation: landscape) {
   header, nav { position: static; }
 }
+@media (max-height: 500px) {
+  .act { position: static; }
+}
 @media (max-height: 500px) and (orientation: landscape) and (max-width: 440px) {
   #app { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
   header { height: 44px; border: 0; }
@@ -555,7 +564,7 @@ dd { margin-left: auto; text-wrap: balance; }
 
 /* The visitor's own few colors replace the site's, and hide what is only a color. */
 @media (forced-colors: active) {
-  :is(.dot, .win, .bar, .stand, .sw) :is(i, em), .dot, .win div, .bar, .on-board { forced-color-adjust: none; }
+  :is(.dot, .win, .bar, .stand, .sw) :is(i, em), .dot, .running, .win div, .bar, .on-board { forced-color-adjust: none; }
   button, .button { border: 1px solid; }
   :is(a, button, select, summary, input, textarea):focus-visible { outline-color: CanvasText; }
   .go, nav [aria-current=page], [aria-pressed=true], [role=tab][aria-selected=true] {

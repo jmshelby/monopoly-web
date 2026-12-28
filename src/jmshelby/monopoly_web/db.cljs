@@ -7,21 +7,23 @@
 
    ;; The players that Showdown and Watch share, in playing order
    :table []
-   ;; Names in their boxes that can't be used yet, by player id
+   ;; Names that are being typed, or that can't be used yet, by player id
    :name-drafts {}
 
    ;; The run in progress, or nil. :owner is the key its state is under
    :run nil ; {:id :owner}
 
-   :showdown {:games      100
-              :status     :idle ; or :running, :done, :stopped, :failed
+   :showdown {:games       100
+              ;; The screen is the setup or the results
+              :setting-up? true
               ;; The rest is about the latest run. :players are the ones it started with
-              :players    []
-              :results    []
-              :stats      nil
-              :total      0
-              :message    nil
-              :started-at nil}
+              :status      :idle ; or :running, :done, :stopped, :failed
+              :players     []
+              :results     []
+              :stats       nil
+              :total       0
+              :message     nil
+              :started-at  nil}
 
    :watch {:status    :idle ; or :loading, :ready, :failed
            :players   []    ; the ones in this game, whatever the table is now

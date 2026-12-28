@@ -31,14 +31,24 @@
  :<- [::table]
  :<- [::name-drafts]
  (fn [[table drafts] _]
-   (into {} (for [[id text] drafts]
-              [id (table/name-error table id text)]))))
+   (into {} (for [[id text] drafts
+                  :let [error (table/name-error table id text)]
+                  :when error]
+              [id error]))))
 
 (re-frame/reg-sub
  ::can-run?
- :<- [::name-drafts]
- (fn [drafts _]
-   (empty? drafts)))
+ :<- [::name-errors]
+ (fn [errors _]
+   (empty? errors)))
+
+;; ======= Runs ================================
+
+;; The route of the screen that has a run going, or nil
+(re-frame/reg-sub
+ ::running
+ (fn [db _]
+   (get-in db [:run :owner])))
 
 ;; ======= Showdown ============================
 
@@ -50,8 +60,8 @@
 (re-frame/reg-sub
  ::showdown-report
  :<- [::showdown]
- (fn [{:keys [stats results players]} _]
-   (results/report stats results players)))
+ (fn [{:keys [status stats results players]} _]
+   (results/report stats results players {:running? (= :running status)})))
 
 ;; ======= Watch ===============================
 

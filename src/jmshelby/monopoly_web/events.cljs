@@ -10,11 +10,6 @@
    [jmshelby.monopoly-web.labels :refer [counted]]
    [jmshelby.monopoly-web.table :as table]))
 
-(re-frame/reg-event-db
- ::initialize-db
- (fn [_ [_ saved-table]]
-   (assoc db/default-db :table (table/restore saved-table))))
-
 (re-frame/reg-event-fx
  ::navigate
  (fn [_ [_ route]]
@@ -59,9 +54,17 @@
   "Where the browser keeps the table between visits."
   "table")
 
+(re-frame/reg-event-fx
+ ::initialize-db
+ (fn [_ [_ saved]]
+   (let [table (table/restore saved)]
+     (cond-> {:db (assoc db/default-db :table table)}
+       ;; Even if the visitor never changes it, they get the same players next time
+       (not= table saved) (assoc :storage/write [table-key table])))))
+
 (defn- use-names
-  "Gives players the names they're waiting for, as soon as that's possible.
-  Two players who want each other's names swap them."
+  "Gives players the names that were typed for them, if they can be used. The
+  others wait until they can. Two players who want each other's names swap them."
   [{:keys [table name-drafts] :as db}]
   (let [usable? (fn [table [id text]] (nil? (table/name-error table id text)))
         rename  (fn [table [id text]] (table/rename table id text))]
@@ -97,10 +100,13 @@
 (reg-table-event ::table-move table/move)
 (reg-table-event ::table-shuffle-strategies table/shuffle-strategies)
 
-(re-frame/reg-event-fx
- ::table-rename
- (fn [{:keys [db]} [_ id text]]
-   (change-table (assoc-in db [:name-drafts id] text) (:table db))))
+;; Half a name isn't used yet: it could be someone else's
+(re-frame/reg-event-db
+ ::type-name
+ (fn [db [_ id text]]
+   (assoc-in db [:name-drafts id] text)))
+
+(reg-table-event ::use-names identity)
 
 ;; ======= Runs ================================
 
@@ -196,19 +202,23 @@
                                         :players players
                                         :seeds   (vec (repeatedly games rng/new-seed))})
                [:db :showdown] assoc
-               :status     :running
-               :players    players
-               :results    []
-               :stats      nil
-               :total      games
-               :message    nil
-               :started-at (time/now))))
+               :setting-up? false
+               :status      :running
+               :players     players
+               :results     []
+               :stats       nil
+               :total       games
+               :message     nil
+               :started-at  (time/now))))
 
 (re-frame/reg-event-fx
  ::start-showdown
  (fn [{:keys [db]} _]
-   (when (empty? (:name-drafts db))
-     (start-showdown db (:table db)))))
+   ;; The box of the last name may not have been left
+   (let [{:keys [db] :as effects} (change-table db (:table db))]
+     (if (empty? (:name-drafts db))
+       (merge effects (start-showdown db (:table db)))
+       effects))))
 
 (re-frame/reg-event-fx
  ::repeat-showdown
@@ -218,7 +228,12 @@
 (re-frame/reg-event-db
  ::change-players
  (fn [db _]
-   (assoc-in db [:showdown :status] :idle)))
+   (assoc-in db [:showdown :setting-up?] true)))
+
+(re-frame/reg-event-db
+ ::back-to-results
+ (fn [db _]
+   (assoc-in db [:showdown :setting-up?] false)))
 
 ;; ======= Watch ===============================
 
@@ -237,7 +252,9 @@
 (re-frame/reg-event-fx
  ::watch-game
  (fn [{:keys [db]} _]
-   (start-watching db (:table db))))
+   ;; The box of the last name may not have been left
+   (let [{:keys [db] :as effects} (change-table db (:table db))]
+     (merge effects (start-watching db (:table db))))))
 
 (re-frame/reg-event-fx
  ::watch-another-game

@@ -50,7 +50,7 @@
     (is (= "Watch the game" (last (buttons html)))))
   (testing "a name that can't be used blocks the game"
     (is (not (re-find #"<button[^>]*disabled=\"\"[^>]*>Watch the game" (screen))))
-    (dispatch [::events/table-rename "a" ""])
+    (dispatch [::events/type-name "a" ""])
     (is (re-find #"<button[^>]*disabled=\"\"[^>]*>Watch the game" (screen)))))
 
 (deftest while-the-game-is-played

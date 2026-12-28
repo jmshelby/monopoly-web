@@ -34,6 +34,12 @@
 (defn- names [] (mapv :name (:table @app-db)))
 (defn- can-run? [] (subscribed ::subs/can-run?))
 
+(defn- rename
+  "Types a name and leaves the box."
+  [id text]
+  (dispatch ::events/type-name id text)
+  (dispatch ::events/use-names))
+
 ;; ======= Runs ================================
 
 (deftest a-showdown-from-start-to-end
@@ -76,7 +82,7 @@
 (deftest results-keep-their-own-players
   (dispatch ::events/start-showdown)
   (dispatch ::events/run-results (run-id) (wins "a"))
-  (dispatch ::events/table-rename "a" "Zoe")
+  (rename "a" "Zoe")
   (dispatch ::events/table-set-strategy "a" :impulsive)
   (dispatch ::events/table-remove-player "b")
   (dispatch ::events/run-results (run-id) (wins "a"))
@@ -160,7 +166,7 @@
   (dispatch ::events/start-showdown)
   (dispatch ::events/run-ended (run-id) {:status :done})
   (dispatch ::events/table-remove-player "a")
-  (dispatch ::events/table-rename "b" "")
+  (rename "b" "")
   (testing "watching goes with the players from the results"
     (let [effects (dispatch ::events/watch-showdown-players)]
       (is (= :watch (asked-for :navigate effects)))
@@ -168,9 +174,29 @@
       (is (= [leo maya nina] (get-in (asked-for :run/start effects) [:job :players])))
       (is (= :loading (get-in @app-db [:watch :status])))
       (is (can-run?))))
-  (testing "changing players goes back to the cards"
-    (dispatch ::events/change-players)
-    (is (= :idle (:status (showdown))))))
+  (testing "the results are still there while the players change"
+    (dispatch ::events/start-showdown)
+    (dispatch ::events/run-results (run-id) (wins "a"))
+    (dispatch ::events/run-ended (run-id) {:status :stopped})
+    (let [results (showdown)]
+      (is (not (:setting-up? results)))
+      (dispatch ::events/change-players)
+      (is (= (assoc results :setting-up? true) (showdown)))
+      (dispatch ::events/back-to-results)
+      (is (= results (showdown)))
+      (testing "until the next run"
+        (dispatch ::events/change-players)
+        (dispatch ::events/start-showdown)
+        (is (= [false :running []] ((juxt :setting-up? :status :results) (showdown))))))))
+
+(deftest which-screen-has-a-run-going
+  (is (nil? (subscribed ::subs/running)))
+  (dispatch ::events/start-showdown)
+  (is (= :showdown (subscribed ::subs/running)))
+  (dispatch ::events/watch-game)
+  (is (= :watch (subscribed ::subs/running)))
+  (dispatch ::events/run-ended (run-id) {:status :done})
+  (is (nil? (subscribed ::subs/running))))
 
 ;; ======= Watch ===============================
 
@@ -201,7 +227,11 @@
       (dispatch ::events/table-move "c" -2)
       (let [again (:job (asked-for :run/start (dispatch ::events/watch-game)))]
         (is (= [nina leo maya] (:players again)))
-        (is (not= (:seed job) (:seed again)))))))
+        (is (not= (:seed job) (:seed again)))))
+    (testing "with a name whose box wasn't left"
+      (dispatch ::events/type-name "a" "Bo")
+      (is (= ["Nina" "Bo" "Maya"]
+             (map :name (get-in (asked-for :run/start (dispatch ::events/watch-game)) [:job :players])))))))
 
 (deftest a-game-starts-playing-by-itself
   (let [effects (start-game)]
@@ -288,7 +318,7 @@
     (dispatch ::events/seek 3)
     (testing "even if the table has changed since"
       (dispatch ::events/table-move "c" -2)
-      (dispatch ::events/table-rename "a" "Zoe"))
+      (rename "a" "Zoe"))
     (let [effects       (dispatch ::events/watch-another-game)
           {:keys [job]} (asked-for :run/start effects)]
       (is (= [leo maya nina] (:players job)))
@@ -368,7 +398,7 @@
 (deftest table-survives-a-reload
   (dispatch ::events/table-move "c" -2)
   (dispatch ::events/table-set-strategy "b" :shark)
-  (let [[key saved] (asked-for :storage/write (dispatch ::events/table-rename "a" "Zoe"))
+  (let [[key saved] (asked-for :storage/write (rename "a" "Zoe"))
         table       (:table @app-db)]
     (is (= events/table-key key))
     (is (= ["Nina" "Zoe" "Maya"] (names)))
@@ -380,12 +410,20 @@
       (is (= [:shark :steady :cautious :impulsive] (map :strategy (:table @app-db))))
       (is (can-run?)))))
 
+(deftest a-new-table-is-saved-right-away
+  (doseq [saved [nil "junk" [leo (assoc maya :strategy :gone)]]]
+    (let [effects (dispatch ::events/initialize-db saved)]
+      (is (= [events/table-key (:table @app-db)] (asked-for :storage/write effects)))))
+  (testing "but not one that was saved already"
+    (is (= [] (dispatch ::events/initialize-db [leo maya nina])))))
+
 (deftest every-change-saves-the-table
+  ;; Not one of the names that a new player can get
+  (dispatch ::events/type-name "b" "Zed")
   (binding [strategies/*site-entries* [tunable]]
-    (doseq [event [[::events/table-add-player]
+    (doseq [event [[::events/use-names]
+                   [::events/table-add-player]
                    [::events/table-remove-player "a"]
-                   ;; Not one of the names that a new player can get
-                   [::events/table-rename "b" "Zed"]
                    [::events/table-set-strategy "b" :tunable]
                    [::events/table-set-setting "b" :reserve 400]
                    [::events/table-move "c" -1]
@@ -403,58 +441,83 @@
     (dispatch ::events/table-set-setting "a" :reserve 5000)
     (is (= {:reserve 1000 :style :calm} (:settings (first (:table @app-db)))))))
 
-;; ======= Names that can't be used yet ========
+;; ======= Names ===============================
+
+(deftest typing-a-name-changes-nothing-yet
+  (doseq [text ["Le" "L" "" "Z" "Zo" "Zoe"]]
+    (is (= [] (dispatch ::events/type-name "a" text)))
+    (is (= {"a" text} (:name-drafts @app-db)))
+    (is (= ["Leo" "Maya" "Nina"] (names))))
+  (testing "until the box is left"
+    (is (= "Zoe" (:name (first (second (asked-for :storage/write (dispatch ::events/use-names)))))))
+    (is (= [["Zoe" "Maya" "Nina"] {}] [(names) (:name-drafts @app-db)])))
+  (testing "or a showdown starts"
+    (dispatch ::events/type-name "a" "Bo")
+    (is (can-run?))
+    (let [effects (dispatch ::events/start-showdown)]
+      (is (= ["Bo" "Maya" "Nina"] (names)
+             (map :name (second (asked-for :storage/write effects)))
+             (map :name (get-in (asked-for :run/start effects) [:job :players])))))))
 
 (deftest unusable-names-wait
   (doseq [[text message] [["" "Enter a name"]
                           ["maya " "That name is taken"]
                           ["Fifteen letters" "Use 14 characters or fewer"]]]
-    (dispatch ::events/table-rename "a" text)
+    (dispatch ::events/type-name "a" text)
+    (testing "with a message right away"
+      (is (= {"a" message} (subscribed ::subs/name-errors))))
+    (dispatch ::events/use-names)
     (is (= {"a" text} (:name-drafts @app-db)))
     (is (= {"a" message} (subscribed ::subs/name-errors)))
     (is (= ["Leo" "Maya" "Nina"] (names)))
     (testing "and block the run"
       (is (not (can-run?)))
-      (is (= [] (dispatch ::events/start-showdown)))
+      (is (nil? (asked-for :run/start (dispatch ::events/start-showdown))))
       (is (= :idle (:status (showdown))))))
   (testing "until there's one that can be used"
-    (is (= "Zoe" (:name (first (second (asked-for :storage/write (dispatch ::events/table-rename "a" "Zoe")))))))
-    (is (= {} (:name-drafts @app-db)))
-    (is (= ["Zoe" "Maya" "Nina"] (names)))
-    (is (can-run?))))
+    (dispatch ::events/type-name "a" "Zoe")
+    (is (= {} (subscribed ::subs/name-errors)))
+    (is (can-run?))
+    (dispatch ::events/use-names)
+    (is (= [["Zoe" "Maya" "Nina"] {}] [(names) (:name-drafts @app-db)]))))
 
 (deftest removing-a-player-forgets-their-draft
-  (dispatch ::events/table-rename "a" "")
+  (rename "a" "")
   (dispatch ::events/table-remove-player "a")
   (is (= {} (:name-drafts @app-db)))
   (is (can-run?))
   (testing "but not if they had to stay"
-    (dispatch ::events/table-rename "b" "")
+    (rename "b" "")
     (dispatch ::events/table-remove-player "b")
     (is (= {"b" ""} (:name-drafts @app-db)))))
 
 (deftest a-freed-name-goes-to-the-one-waiting-for-it
-  (testing "when it's changed"
-    (dispatch ::events/table-rename "a" "Maya")
-    (dispatch ::events/table-rename "b" "Zoe")
+  (testing "when it's changed, but not while its owner is still typing"
+    (rename "a" "Maya")
+    (doseq [text ["May" "Maya"]]
+      (dispatch ::events/type-name "b" text)
+      (is (= ["Leo" "Maya" "Nina"] (names))))
+    (dispatch ::events/use-names)
+    (is (= ["Leo" "Maya" "Nina"] (names)))
+    (rename "b" "Zoe")
     (is (= [["Maya" "Zoe" "Nina"] {}] [(names) (:name-drafts @app-db)])))
   (testing "when its owner leaves"
-    (dispatch ::events/table-rename "a" "Nina")
+    (rename "a" "Nina")
     (is (= ["Nina" "Zoe"]
            (map :name (second (asked-for :storage/write (dispatch ::events/table-remove-player "c")))))))
   (testing "to only one of them"
     (dispatch ::events/initialize-db [leo maya nina])
-    (dispatch ::events/table-rename "a" "Nina")
-    (dispatch ::events/table-rename "b" "Nina")
-    (dispatch ::events/table-rename "c" "Zoe")
+    (rename "a" "Nina")
+    (rename "b" "Nina")
+    (rename "c" "Zoe")
     (is (= [["Nina" "Maya" "Zoe"] {"b" "Nina"}] [(names) (:name-drafts @app-db)]))
     (is (= {"b" "That name is taken"} (subscribed ::subs/name-errors)))))
 
 (deftest players-can-swap-names
-  (dispatch ::events/table-rename "a" "Maya")
-  (dispatch ::events/table-rename "b" " Leo")
+  (rename "a" "Maya")
+  (rename "b" " Leo")
   (is (= [["Maya" "Leo" "Nina"] {}] [(names) (:name-drafts @app-db)]))
   (testing "but not into a name someone still has"
-    (dispatch ::events/table-rename "a" "Leo")
-    (dispatch ::events/table-rename "b" "")
+    (rename "a" "Leo")
+    (rename "b" "")
     (is (= [["Maya" "Leo" "Nina"] {"a" "Leo" "b" ""}] [(names) (:name-drafts @app-db)]))))

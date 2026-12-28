@@ -6,7 +6,8 @@
    [reagent.dom :as rdom]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.scrolling :as scrolling]
-   [jmshelby.monopoly-web.subs :as subs]))
+   [jmshelby.monopoly-web.subs :as subs]
+   [jmshelby.monopoly-web.views.parts :as parts]))
 
 (def ^:private items
   [[:showdown "Showdown"] [:watch "Watch"] [:lab "Lab"]])
@@ -32,7 +33,8 @@
   [:nav {:aria-label "Main"}
    (for [[item label] items]
      ^{:key item}
-     [link item {:aria-current (when (= item (routes/nav-item route)) "page")} label])])
+     [link item {:aria-current (when (= item (routes/nav-item route)) "page")}
+      [:<> label [parts/running-mark item]]])])
 
 (defn- screen [_ _]
   (r/create-class

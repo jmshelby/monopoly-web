@@ -56,12 +56,13 @@
 
 (defn wins
   "The result of a game for each of these players, as its winner. No id is a
-  game without a winner."
+  game that went on too long."
   [& ids]
   (vec (for [id ids]
-         {:winner id :has-winner (some? id) :winner-id "A" :winner-profile :shark
+         {:winner id :has-winner (some? id) :hit-failsafe (nil? id) :seed 7
+          :winner-id ({"a" "A" "b" "B" "c" "C"} id) :winner-profile ({"a" :shark "b" :shark "c" :steady} id)
           :seats ["a" "b" "c"] :seat-profiles [:shark :shark :steady]
-          :active-player-count (if id 1 2) :turn-count 120 :transaction-count 500
+          :active-player-count (if id 1 2) :turn-count (if id 120 700) :transaction-count 500
           :has-auctions true :auction-initiated-count 3 :auction-completed-count 3 :auction-passed-count 0
           :property-declined-auction-count 3 :bankruptcy-auction-count 0
           :purchase-count 20 :sample-auctions [] :building-scarcity quiet-building})))

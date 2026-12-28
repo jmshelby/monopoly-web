@@ -33,6 +33,20 @@ const startShowdown = async (page, games) => {
   await expect(heading(page)).toHaveText(`Running ${games} games`)
 }
 
+const finished = page =>
+  expect(heading(page)).toHaveText(/won (more than )?\d+% of the games|tied on/, {timeout: 270000})
+
+const openSections = page =>
+  page.evaluate(() => document.querySelectorAll('details').forEach(section => section.open = true))
+
+const doubleText = page => page.evaluate(() => {
+  const all = [...document.querySelectorAll('#app, #app *:not(svg, svg *)')]
+  // What was doubled before may still be on the page
+  for (const e of all) e.style.fontSize = ''
+  const sizes = all.map(e => [e, parseFloat(getComputedStyle(e).fontSize)])
+  for (const [e, size] of sizes) e.style.fontSize = `${size * 2}px`
+})
+
 const firstResult = page => expect(bars(page).first()).toBeVisible({timeout: 60000})
 
 let problems
@@ -396,11 +410,7 @@ test('everything still fits with text twice as large', async ({page}) => {
     await page.setViewportSize({width, height: 844})
     await page.goto('/')
     await expect(homeHeading(page)).toBeVisible()
-    await page.evaluate(() => {
-      const sizes = [...document.querySelectorAll('#app, #app *:not(svg, svg *)')]
-        .map(e => [e, parseFloat(getComputedStyle(e).fontSize)])
-      for (const [e, size] of sizes) e.style.fontSize = `${size * 2}px`
-    })
+    await doubleText(page)
     await noSideScroll(page)
     // Text reaching out of the box it's in, or over the text beside it
     const wrong = await page.evaluate(() => {
@@ -633,35 +643,115 @@ test('a showdown runs to the end and shows who won', async ({page}) => {
   await startShowdown(page, 25)
   await expect(button(page, 'Stop')).toBeVisible()
   await firstResult(page)
-  await expect(page.getByText(/so far$/)).toBeVisible()
-  // Where the numbers under the headline and the bars are, as those change
+  await expect(page.locator('h2').getByText(/so far$/)).toBeVisible()
+  // Where everything is while the numbers change, also in open sections
+  await openSections(page)
   await page.evaluate(() => {
-    window.places = new Set()
+    window.places = {}
     const look = () => {
-      if (document.querySelector('.so-far'))
-        window.places.add(document.querySelector('.figs').getBoundingClientRect().top)
+      if (!document.querySelector('[role=progressbar]')) return
+      document.querySelectorAll('.wins, .panel > p, .figs, summary, dt').forEach((e, i) =>
+        (window.places[`${i} ${e.textContent.slice(0, 20).replace(/\d+/g, '#')}`] ||= new Set())
+          .add(e.getBoundingClientRect().top))
       requestAnimationFrame(look)
     }
     look()
   })
-  await expect(heading(page)).toHaveText(/won \d+% of the games|tied on/, {timeout: 180000})
-  expect(await page.evaluate(() => window.places.size)).toBe(1)
+  await finished(page)
+  const places = await page.evaluate(() => Object.entries(window.places).map(([name, tops]) => [name, tops.size]))
+  expect(places.length).toBeGreaterThan(50)
+  expect(places.filter(([, tops]) => tops > 1)).toEqual([])
   await expect(bars(page)).toHaveCount(4)
   await expect(page.getByText('25games played')).toBeVisible()
   await expect(button(page, 'Stop')).toHaveCount(0)
   await expect(page.getByRole('progressbar')).toHaveCount(0)
 
+  // Those from before are still open
   const sections = page.locator('details')
   expect(await sections.count()).toBeGreaterThan(3)
   for (const section of await sections.all()) {
+    if (await section.locator('dl').isVisible()) await section.locator('summary').click()
     await expect(section.locator('dl')).toBeHidden()
     await section.locator('summary').click()
     await expect(section.locator('dl')).toBeVisible()
   }
   await noSideScroll(page)
 
+  const headline = await heading(page).textContent()
   await button(page, 'Change players').click()
   await expect(heading(page)).toHaveText('Set up a showdown')
+  await expect(heading(page)).toBeFocused()
+  await button(page, 'Back to the results').click()
+  await expect(heading(page)).toHaveText(headline)
+  await expect(heading(page)).toBeFocused()
+})
+
+test('the results so far have room for whatever they can say', async ({page}) => {
+  await page.goto('/showdown')
+  await nameBox(page, 1).fill('Bartholomew AB')
+  await nameBox(page, 2).fill('Christopher AB')
+  await button(page, '750').click()
+  await button(page, 'Run 750 games').click()
+  await firstResult(page)
+  for (const width of [320, 360, 390, 430, 440, 560, 768, 1440]) {
+    await page.setViewportSize({width, height: 844})
+    const tooHigh = await page.evaluate(() => [...document.querySelectorAll('.steady')].flatMap(e => {
+      const height = e.getBoundingClientRect().height
+      return [...e.querySelectorAll('[data-text]')].map(hidden => {
+        // As if it said this and had no room for anything else
+        const copy = e.cloneNode(true)
+        copy.querySelectorAll('i').forEach(i => i.remove())
+        copy.querySelector('span').textContent = hidden.dataset.text
+        e.after(copy)
+        const needs = copy.getBoundingClientRect().height
+        copy.remove()
+        return needs > height + 0.5 ? hidden.dataset.text : null
+      }).filter(Boolean)
+    }))
+    expect(tooHigh, `at ${width}`).toEqual([])
+    await noSideScroll(page)
+  }
+  expect(await page.locator('.steady').count()).toBe(3)
+  await button(page, 'Stop').click()
+})
+
+test('a showdown fits on a phone with text twice as large', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844})
+  await page.goto('/showdown')
+  await expect(heading(page)).toBeVisible()
+  await doubleText(page)
+  await noSideScroll(page)
+  const numbers = await page.locator('.chips button').evaluateAll(all => all.map(e => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    const text = range.getBoundingClientRect(), box = e.getBoundingClientRect()
+    return [e.textContent, text.left >= box.left + 2 && text.right <= box.right - 2]
+  }))
+  expect(numbers.filter(([, fits]) => !fits)).toEqual([])
+  await button(page, '25').click()
+  await button(page, 'Run 25 games').click()
+  await firstResult(page)
+  await openSections(page)
+  await doubleText(page)
+  await noSideScroll(page)
+  await button(page, 'Stop').click()
+  await expect(page.getByText(/^Stopped after/)).toBeVisible()
+  await openSections(page)
+  await doubleText(page)
+  await noSideScroll(page)
+})
+
+test('the navigation shows on every screen that a showdown is going', async ({page}) => {
+  await startShowdown(page, 25)
+  const running = navItem(page, /^Showdown ?, running$/)
+  await expect(running).toBeVisible()
+  await navItem(page, 'Watch').click()
+  await expect(running.locator('.running')).toBeInViewport({ratio: 1})
+  await expect(navItem(page, 'Watch')).toBeVisible()
+  await running.click()
+  await button(page, 'Stop').click()
+  await expect(navItem(page, 'Showdown')).toBeVisible()
+  await expect(page.locator('nav .running')).toHaveCount(0)
 })
 
 test('a big showdown warns first, and stopping it keeps the results', async ({page}) => {
@@ -680,7 +770,8 @@ test('a big showdown warns first, and stopping it keeps the results', async ({pa
   const message = await page.getByText(/^Stopped after/).textContent()
   await page.waitForTimeout(2000)
   await expect(page.getByText(message, {exact: true})).toBeVisible()
-  await expect(page.getByText(`${message.match(/\d+/)[0]}games played`)).toBeVisible()
+  const [count] = message.match(/\d+/)
+  await expect(page.getByText(`${count}${count === '1' ? 'game' : 'games'} played`)).toBeVisible()
 })
 
 test('players who share a strategy each get their own results', async ({page}) => {
@@ -696,7 +787,7 @@ test('players who share a strategy each get their own results', async ({page}) =
   await expect(page.getByText(/^Stopped after/)).toBeVisible()
   for (const name of ['Boardwalk', '*Leo*'])
     await expect(bars(page).filter({hasText: name})).toContainText('Shark')
-  await expect(page.getByText('Boardwalk and *Leo* play the same way, so the gap between them is mostly luck.')).toBeVisible()
+  await expect(page.getByText('Boardwalk and *Leo* play the same way, so any gap between them is mostly luck.')).toBeVisible()
 })
 
 test('a name that is taken waits until it is free', async ({page}) => {
@@ -705,12 +796,47 @@ test('a name that is taken waits until it is free', async ({page}) => {
   await nameBox(page, 2).fill('leo b')
   await expect(page.getByText('That name is taken')).toBeVisible()
   await expect(button(page, 'Run 100 games')).toBeDisabled()
+  await expect(button(page, 'Run 100 games')).toHaveAccessibleDescription('Player 2 needs another name first.')
   await nameBox(page, 3).focus()
   await expect(nameBox(page, 2)).toHaveValue('leo b')
   await page.getByRole('button', {name: 'Remove Leo B'}).click()
   await expect(page.getByText('That name is taken')).toHaveCount(0)
   await expect(nameBox(page, 1)).toHaveValue('leo b')
   await expect(button(page, 'Run 100 games')).toBeEnabled()
+  await expect(page.getByText('needs another name')).toHaveCount(0)
+})
+
+test('a name is used when it is finished, and the card keeps its shape', async ({page}) => {
+  await page.goto('/showdown')
+  await nameBox(page, 1).fill('Leo B')
+  await nameBox(page, 1).press('Enter')
+  await expect(nameBox(page, 1)).toBeFocused()
+  // Of all parts of the card, once they've been drawn
+  const places = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() =>
+    done([...document.querySelectorAll('.seat')].slice(0, 2).flatMap(card => [card, card.querySelector('select')])
+      .map(e => JSON.stringify(e.getBoundingClientRect())))))))
+  const before = await places()
+  for (const [text, message] of [['', 'Enter a name'], ['B'], ['Bartholomew'], ['Bartholomew ABC', 'Use 14 characters or fewer']]) {
+    await nameBox(page, 1).fill(text)
+    if (message) await expect(page.getByText(message)).toBeVisible()
+    expect(await places(), text).toEqual(before)
+  }
+  // Nor does anything move when a name is used, or what's pressed next would be missed
+  await page.setViewportSize({width: 600, height: 1700})
+  await nameBox(page, 1).fill('Bartholomew')
+  await button(page, 'Add a player').click({delay: 100})
+  await expect(page.locator('.seat')).toHaveCount(5)
+  await nameBox(page, 1).fill('Leo B')
+  await nameBox(page, 1).blur()
+  // Other labels use the name once it's been handled, which a reload could come before
+  await expect(page.getByRole('button', {name: 'Remove Leo B'})).toBeVisible()
+  await page.reload()
+  await expect(nameBox(page, 1)).toHaveValue('Leo B')
+  await nameBox(page, 1).fill('Bartholomew')
+  await nameBox(page, 1).press('Enter')
+  await expect(page.getByRole('button', {name: 'Remove Bartholomew'})).toBeVisible()
+  await page.reload()
+  await expect(nameBox(page, 1)).toHaveValue('Bartholomew')
 })
 
 test('names can be typed with spaces', async ({page}) => {
@@ -725,9 +851,16 @@ test('names can be typed with spaces', async ({page}) => {
 
 test('the table is remembered', async ({page}) => {
   await page.goto('/showdown')
+  const names = () => page.locator('.nm').evaluateAll(all => all.map(e => e.value))
+  await expect(nameBox(page, 1)).toBeVisible()
+  const first = await names()
+  expect(first).toHaveLength(4)
+  await page.reload()
+  await expect(nameBox(page, 1)).toBeVisible()
+  expect(await names()).toEqual(first)
+
   await button(page, 'Add a player').click()
   await button(page, 'Add a player').click()
-  await expect(button(page, 'Add a player')).toHaveCount(0)
   await nameBox(page, 6).fill('Bartholomew AB')
   await strategies(page).nth(5).selectOption({label: 'Railroad Baron'})
   // The choice shows once it's been handled, which a reload could come before
@@ -738,16 +871,48 @@ test('the table is remembered', async ({page}) => {
   await expect(page.locator('.seat')).toHaveCount(6)
 })
 
+test('one press too many on Add a player changes nothing', async ({page, isMobile}) => {
+  await page.goto('/showdown')
+  const add = button(page, 'Add a player')
+  const place = await add.boundingBox()
+  for (let i = 0; i < 2; i++) await add.click()
+  await expect(page.locator('.seat')).toHaveCount(6)
+  const chosen = () => strategies(page).evaluateAll(all => all.map(e => e.value))
+  const before = await chosen()
+  const {x, y, width, height} = await add.boundingBox()
+  expect([x, width]).toEqual([place.x, place.width])
+  await expect(add).toBeDisabled()
+  for (let i = 0; i < 3; i++) await page.mouse.click(x + width / 2, y + height / 2)
+  if (!isMobile) {
+    await add.focus()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
+    await expect(add).toBeFocused()
+  }
+  expect(await chosen()).toEqual(before)
+  await expect(page.locator('.seat')).toHaveCount(6)
+  await page.getByRole('button', {name: 'Remove'}).first().click()
+  await expect(add).toBeEnabled()
+})
+
+test('the button that starts a showdown goes along with the rest in a short window', async ({page}) => {
+  for (const [width, height] of [[667, 375], [390, 400], [1440, 420]]) {
+    await page.setViewportSize({width, height})
+    await page.goto('/showdown')
+    await expect(heading(page)).toBeInViewport()
+    await expect(button(page, 'Run 100 games')).not.toBeInViewport()
+  }
+})
+
 test('a run goes on when its screen is left, with the players it started with', async ({page}) => {
   await startShowdown(page, 25)
   await firstResult(page)
   const names = await bars(page).locator('span').allTextContents()
   await navItem(page, 'Watch').click()
   await expect(bars(page)).toHaveCount(0)
-  await navItem(page, 'Showdown').click()
+  await page.getByRole('navigation').getByRole('link', {name: 'Showdown'}).click()
   await expect(heading(page)).toHaveText(/^Running 25 games$|won|tied/)
   expect((await bars(page).locator('span').allTextContents()).sort()).toEqual(names.sort())
-  await expect(heading(page)).toHaveText(/won \d+% of the games|tied on/, {timeout: 180000})
+  await finished(page)
   await expect(page.getByText('25games played')).toBeVisible()
 })
 
@@ -777,7 +942,7 @@ test('a showdown is smooth, and needs no connection once it has started', async 
     }
     requestAnimationFrame(frame)
   })
-  await expect(heading(page)).toHaveText(/won \d+% of the games|tied on/, {timeout: 270000})
+  await finished(page)
   await expect(page.getByText('100games played')).toBeVisible()
   if (!process.env.CI) expect(await page.evaluate(() => window.longestGap)).toBeLessThan(200)
 })
@@ -835,6 +1000,16 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
   await firstResult(page)
   await page.keyboard.press('Enter')
   await expect(page.getByText(/^Stopped after/)).toBeVisible()
+  await expect(focused).toHaveJSProperty('tagName', 'H1')
+  await page.keyboard.press('Tab')
+  await expect(focused).toHaveText('Run it again')
+
+  // Also when it ends by itself
+  await page.keyboard.press('Enter')
+  await expect(focused).toHaveText('Running 25 games')
+  await page.keyboard.press('Tab')
+  await expect(focused).toHaveText('Stop')
+  await finished(page)
   await expect(focused).toHaveJSProperty('tagName', 'H1')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Run it again')

@@ -3,6 +3,8 @@
   (:require
    [clojure.string :as str]
    [re-frame.core :as re-frame]
+   [reagent.core :as r]
+   [reagent.dom :as rdom]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.labels :refer [join-names number]]
@@ -45,75 +47,146 @@
    (when (>= chosen 500)
      [:p.sm.warn "Big runs can take 10 minutes or more, and longer on a phone."])])
 
-(defn- setup-screen [{:keys [games]}]
-  [:div.wrap.col
-   [title "Set up a showdown"]
-   [:p.dim "The same players meet again and again. Seats and first turn are random every game, so nobody gets a lasting edge."]
-   [how-many-games games]
-   [setup/player-cards {}]
-   [:div.act
-    [button {:class "go" :disabled (not @(re-frame/subscribe [::subs/can-run?]))}
-     [::events/start-showdown]
-     (str "Run " games " games")]]])
+(defn- setup-screen [{:keys [games results]}]
+  (let [can-run? @(re-frame/subscribe [::subs/can-run?])]
+    [:div.wrap.col
+     [:div.row.top
+      [title "Set up a showdown"]
+      (when (seq results)
+        [button {:class "quiet"} [::events/back-to-results] "Back to the results"])]
+     [:p.dim "These computer players meet again and again. Change their names if you like, and pick a strategy for each: how it buys, builds and trades. Seats and first turn are random every game, so nobody gets a lasting edge."]
+     [how-many-games games]
+     [setup/player-cards {}]
+     [:div.act
+      [button {:class            "go"
+               :disabled         (not can-run?)
+               :aria-describedby (when-not can-run? "names-to-fix")}
+       [::events/start-showdown]
+       (str "Run " games " games")]
+      [setup/names-to-fix]]]))
 
 ;; ======= Results =============================
 
-(defn- even-share [players]
-  (/ 100 (count players)))
+(defn- room-for
+  "Invisible texts, which make the element they're in as high as the highest."
+  [possible-texts players total]
+  [:<>
+   (for [text (possible-texts players total)]
+     ^{:key text} [:i {:data-text text}])])
 
-(defn- what-it-means
-  "What the line across the bars is, and who only luck separates."
-  [players]
-  (let [same (->> (group-by (juxt :strategy :settings) players) vals (filter next))]
-    (str/join " " (cons (str "The white line marks " (js/Math.round (even-share players))
-                             "%, an even share for " (number-word (count players)) " players.")
-                        (for [group same]
-                          (str (join-names (map :name group)) " play the same way, so the "
-                               (if (= 2 (count group)) "gap between them is" "gaps between them are")
-                               " mostly luck."))))))
+(defn- steady
+  "Text that changes while games run, with room for whatever it can say. So
+  what's below it stays put."
+  [element possible-texts players total text]
+  [element
+   [room-for possible-texts players total]
+   [:span text]])
 
-(defn- headline-so-far
-  "Never longer than for a tie between the two longest names. It gets room for
-  that, so what's below stays put while headlines come and go."
-  [players results rows]
-  (let [most-wins (:wins (first rows))
-        leaders   (count (take-while #(= most-wins (:wins %)) rows))
-        [a b]     (sort-by (comp - count :name) players)
-        longest   (results/headline [a b] [{:winner (:id a)} {:winner (:id b)}])]
-    [:h2.so-far {:data-longest (str longest " so far")}
-     [:span (if (and (pos? most-wins) (< 2 leaders))
+(defn- games-won-by
+  "Results with only a winner, nil for none."
+  [& ids]
+  (map #(hash-map :winner %) ids))
+
+(defn- so-far [text]
+  (str text " so far"))
+
+(defn- possible-headlines [players total]
+  (let [ids (map :id players)]
+    (map so-far
+         (concat ["No clear leader" (results/headline players (games-won-by nil))]
+                 (for [id ids]
+                   (results/headline players (games-won-by id)))
+                 ;; Almost all games, which takes more than 100
+                 (when (< 100 total)
+                   (for [id ids]
+                     (results/headline players (apply games-won-by nil (repeat 200 id)))))
+                 (for [[a & others] (take-while next (iterate rest ids))
+                       b            others]
+                   (results/headline players (games-won-by a b)))))))
+
+(defn- headline-so-far [players results rows]
+  (let [{most-wins :wins best-rate :rate} (first rows)
+        leaders (count (take-while #(= most-wins (:wins %)) rows))]
+    (so-far (if (and (pos? most-wins)
+                     (or (< 2 leaders) (< best-rate 1)))
               "No clear leader"
-              (results/headline players results))
-      " so far"]]))
+              (results/headline players results)))))
 
-(defn- win-rates [{:keys [status players results]}]
-  (let [rows     (results/player-results players results)
-        running? (= :running status)]
+(defn- possible-no-winner-texts [_ total]
+  (let [too-long {:hit-failsafe true}
+        others   (repeat (- total 2) too-long)]
+    (cons "Every game so far had a winner."
+          (map results/without-winner
+               [(list* too-long too-long others)
+                (list* {:winner "a"} too-long others)
+                (list* {:winner "a"} {:had-exception true} others)]))))
+
+(defn- what-the-line-means
+  "What the line across the bars is, and who only luck separates."
+  [players results]
+  (let [share (results/even-share players results)
+        same  (->> (group-by (juxt :strategy :settings) players) vals (filter next))]
+    (str/join " " (concat (when (pos? share)
+                            [(str "The white line marks " (results/whole-percent share "<" ">") ", an even share "
+                                  (when-not (every? :winner results) "of the rest ")
+                                  "for " (number-word (count players)) " players.")])
+                          (for [group same]
+                            (str (join-names (map :name group))
+                                 " play the same way, so any gap between them is mostly luck."))))))
+
+(defn- possible-line-texts [players _]
+  (map #(what-the-line-means players %)
+       [(games-won-by "a") (games-won-by "a" nil)]))
+
+(defn- win-rates [{:keys [status players results total]}]
+  (let [rows      (results/player-results players results)
+        running?  (= :running status)
+        no-winner (results/without-winner results)
+        line      (what-the-line-means players results)]
     [:div.panel
      (when running?
-       [headline-so-far players results rows])
+       [steady :h2.steady possible-headlines players total (headline-so-far players results rows)])
      [parts/win-bars
       ;; In one place while they change
       (if running?
         (sort-by #(.indexOf players (:player %)) rows)
         rows)
-      (even-share players)]
-     [:p.dim.sm (what-it-means players)]]))
+      (results/even-share players results)]
+     (if running?
+       [:<>
+        [steady :p.steady.dim.sm possible-no-winner-texts players total
+         (or no-winner "Every game so far had a winner.")]
+        [steady :p.steady.dim.sm possible-line-texts players total line]]
+       [:<>
+        (when no-winner [:p.dim.sm no-winner])
+        (when (seq line) [:p.dim.sm line])])]))
 
 (defn- key-numbers
-  [{:keys [total-games games-with-winner turn-stats total-auctions-initiated]}]
-  [:div.figs
-   (for [[value label] [[(number total-games) "games played"]
-                        [(number games-with-winner) "had a winner"]
-                        [(if turn-stats (number (:median turn-stats)) "–") "turns in a typical game"]
-                        [(number (/ total-auctions-initiated total-games) 1) "auctions per game"]]]
-     ^{:key label}
-     [:div.panel [:b value] [:span.dim.sm label]])])
+  [{:keys [total-games games-with-winner typical-turns total-auctions-initiated]}]
+  (let [games    (number total-games)
+        auctions (number (/ total-auctions-initiated total-games) 1)]
+    [:div.figs
+     (for [[value label] [[games (if (= "1" games) "game played" "games played")]
+                          [(number games-with-winner) "had a winner"]
+                          [(number typical-turns) "turns in a typical game"]
+                          [auctions (if (= "1" auctions) "auction per game" "auctions per game")]]]
+       ^{:key label}
+       [:div.panel [:b value] [:span.dim.sm label]])]))
 
-(defn- details []
-  [:<>
-   (for [{:keys [title rows]} @(re-frame/subscribe [::subs/showdown-report])]
-     ^{:key title} [parts/section title [parts/facts rows]])])
+(defn- stop-button
+  "If the run ends by itself while the keyboard is here, the title gets it, as
+  this button goes away."
+  []
+  (r/create-class
+   {:display-name "stop-button"
+    :component-will-unmount
+    (fn [this]
+      (when (= js/document.activeElement (rdom/dom-node this))
+        (some-> (js/document.getElementById "showdown-title")
+                (.focus #js {:preventScroll true}))))
+    :reagent-render
+    (fn []
+      [button {} [::events/stop-run] "Stop"])}))
 
 (defn- progress [done total]
   [:<>
@@ -125,12 +198,12 @@
     [:i {:style {:width (str (/ (* 100 done) total) "%")}}]]
    [:p.dim (str (number done) " done")]
    [:div.row
-    [button {} [::events/stop-run] "Stop"]]])
+    [stop-button]]])
 
 (defn- run-screen [{:keys [status players results stats total message] :as showdown}]
   (let [running? (= :running status)]
-    [:div.wrap.col.results
-     [:div.row
+    [:div.wrap.col.results {:class (when running? "changing")}
+     [:div.row.top
       [title (cond
                running?         (str "Running " (number total) " games")
                (empty? results) "No games were finished"
@@ -147,7 +220,7 @@
        [:<>
         [win-rates showdown]
         [key-numbers stats]
-        [details]
+        [parts/report @(re-frame/subscribe [::subs/showdown-report])]
         (when-not running?
           [:div.panel.row
            [:p (str "Curious how a game between these " (number-word (count players)) " plays out?")]
@@ -155,8 +228,8 @@
             "Watch one game"]])])]))
 
 (defn showdown []
-  (let [{:keys [status] :as showdown} @(re-frame/subscribe [::subs/showdown])]
-    (if (= :idle status)
+  (let [{:keys [setting-up?] :as showdown} @(re-frame/subscribe [::subs/showdown])]
+    (if setting-up?
       [setup-screen showdown]
       [run-screen showdown])))
 

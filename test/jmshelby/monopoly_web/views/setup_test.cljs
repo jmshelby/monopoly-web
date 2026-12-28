@@ -31,21 +31,23 @@
     (is (= (map :label (strategies/entries))
            (take (count (strategies/entries)) (all #"<option[^>]*>(.*?)</option>" html))))
     (testing "with what its strategy is like"
-      (is (str/includes? html (str "Hard. " (:description (strategies/entry :shark))))))))
+      (is (str/includes? html (str "Hard to beat. " (:description (strategies/entry :shark))))))))
 
 (deftest between-two-and-six-players
   (is (= 3 (count (re-seq #"aria-label=\"Remove " (cards)))))
   (dispatch [::events/table-remove-player "a"])
   (is (not (str/includes? (cards) "Remove ")))
   (dotimes [_ 4]
-    (is (str/includes? (cards) "Add a player"))
+    (is (not (re-find #"aria-disabled=\"true\"[^>]*>Add a player" (cards))))
     (dispatch [::events/table-add-player]))
-  (is (not (str/includes? (cards) "Add a player")))
+  (testing "the button stays, so an extra click doesn't hit the one after it"
+    (is (re-find #"aria-disabled=\"true\"[^>]*>Add a player</button><button[^>]*>Shuffle strategies" (cards)))
+    (is (not (re-find #"<button[^>]* disabled" (cards)))))
   (is (= 6 (count (re-seq #"aria-label=\"Remove " (cards))))))
 
 (deftest a-name-that-cant-be-used-stays-in-its-box
   (is (not (re-find #"aria-invalid=\"true\"|taken" (cards))))
-  (dispatch [::events/table-rename "c" "leo "])
+  (dispatch [::events/type-name "c" "leo "])
   (let [html (cards)]
     (is (= ["Leo" "&lt;b&gt;Maya&lt;/b&gt;" "leo "] (all #"<input[^>]* value=\"(.*?)\"" html)))
     (is (= 1 (count (re-seq #"That name is taken" html))))
@@ -53,6 +55,20 @@
       (let [[_ described-by] (re-find #"<input[^>]*aria-describedby=\"(.*?)\"" html)]
         (is (str/includes? html "aria-invalid=\"true\""))
         (is (re-find (re-pattern (str "id=\"" described-by "\"[^>]*>That name is taken")) html))))))
+
+(deftest leaving-a-box-or-pressing-enter-uses-the-name
+  (let [seen  (atom [])
+        box   ((setup/text-box {}) {:value "Leo" :on-type #(swap! seen conj %) :on-leave #(swap! seen conj :left)})
+        props (second box)
+        key   (fn [key composing?] #js {:key key :nativeEvent #js {:isComposing composing?}})]
+    ((:on-change props) #js {:target #js {:value "Bo"}})
+    ((:on-key-down props) (key "o" false))
+    ;; Enter also chooses a word while someone types Japanese, for example
+    ((:on-key-down props) (key "Enter" true))
+    (is (= ["Bo"] @seen))
+    ((:on-key-down props) (key "Enter" false))
+    ((:on-blur props) #js {})
+    (is (= ["Bo" :left :left] @seen))))
 
 (deftest playing-order-only-where-it-matters
   (let [html (cards {:ordered? true})]

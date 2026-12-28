@@ -1,7 +1,9 @@
 (ns jmshelby.monopoly-web.views.parts
   "Pieces shared by the screens."
   (:require
-   [jmshelby.monopoly-web.game.results :as results]))
+   [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.subs :as subs]))
 
 (defn seat-color
   "The CSS color for a player's :color, or a neutral one without it."
@@ -15,7 +17,7 @@
 
 (defn win-bars
   "A bar for each row from results/player-results. A line across them
-  marks fair-rate, the percentage that would be an even share."
+  marks fair-rate, the percentage that would be an even share, unless that's 0."
   [rows fair-rate]
   [:ul.wins
    (for [{:keys [player rate]} rows
@@ -25,7 +27,8 @@
       [:span name [:small (results/strategy-label strategy)]]
       [:div
        [:i {:style {:width (str rate "%") :background (seat-color color)}}]
-       [:em {:style {:left (str fair-rate "%")}}]]
+       (when (pos? fair-rate)
+         [:em {:style {:left (str fair-rate "%")}}])]
       [:b (results/whole-percent rate "<" ">")]])])
 
 (defn section
@@ -39,6 +42,23 @@
   [:dl
    (for [[index [label value]] (map-indexed vector rows)]
      ^{:key index} [:div [:dt label] [:dd value]])])
+
+(defn report
+  "The sections of results/report."
+  [sections]
+  [:<>
+   (for [{:keys [title note rows]} sections]
+     ^{:key title}
+     [section title [:<>
+                     (when note
+                       [:p.dim.sm note])
+                     [facts rows]]])])
+
+(defn running-mark
+  "A dot for the navigation, if this item's screen has a run going."
+  [item]
+  (when (= item @(re-frame/subscribe [::subs/running]))
+    [:i.running [:span.unseen ", running"]]))
 
 (defn modified?
   "True for a click or key press with another key held down. Those are for the
