@@ -46,13 +46,12 @@
     (is (= [["false" "25"] ["false" "50"] ["true" "100"] ["false" "250"] ["false" "500"] ["false" "750"]]
            (map rest (re-seq #"aria-pressed=\"(\w+)\"[^>]*>(\d+)<" html))))
     (is (re-find #"<button[^>]*>Run 100 games" html))
-    (is (not (re-find #"Big runs|Goes first" html))))
-  (testing "big runs come with a warning"
+    (is (not (re-find #"Goes first" html))))
+  (testing "any of the big runs can be picked"
     (dispatch [::events/set-games 250])
     (is (not (str/includes? (screen) "Big runs")))
     (doseq [games [500 750]]
       (dispatch [::events/set-games games])
-      (is (str/includes? (screen) "Big runs can take 10 minutes or more, and longer on a phone."))
       (is (str/includes? (screen) (str "Run " games " games")))))
   (testing "a name that can't be used blocks the run"
     (is (not (re-find #"<button[^>]*disabled=\"\"[^>]*>Run|another name" (screen))))

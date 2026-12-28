@@ -7,7 +7,7 @@
 
         ;; Game Logic
         jmshelby/monopoly {:git/url "https://github.com/jmshelby/monopoly.git"
-                           :git/sha "71c29fb57f7628e319924dbe8067747989c5e01c"}
+                           :git/sha "0520daa06d382dd9778b8e4cfb6fb586cfb5752c"}
 
         ;; UI Libraries
         reagent/reagent {:mvn/version "1.1.1"}

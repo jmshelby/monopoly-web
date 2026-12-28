@@ -98,7 +98,7 @@
   [:div.code (assoc (parts/tab-panel "lab" :code) :class (when (= :code tab) "on"))
    [code-editor code editor]
    [:div.row
-    [:p.dim.sm "Your code starts fresh every 50 games, so it can't remember anything for longer than that."]
+    [:p.dim.sm "Your code starts fresh every game, so it can't remember anything from one game to the next."]
     [:button.quiet {:type     "button"
                     :on-click #(when (js/confirm "Replace your code with the starter player?")
                                  ((:replace! @editor) templates/steady-player-template))}
@@ -171,13 +171,11 @@
   (let [amount   (events/parse-games games)
         problem  (or (when-not amount "Enter a number from 1 to 750")
                      (setup/which-names-to-fix "Opponent" opponents @(re-frame/subscribe [::subs/opponent-errors])))
-        note     (or problem
-                     (when (>= amount 500) parts/big-run-warning))
         running? (= :running status)]
     [:div.labbar
      [:h1 "Player Lab"]
-     (when note
-       [:p#lab-note.sm.warn note])
+     (when problem
+       [:p#lab-note.sm.warn problem])
      [:label "Games"
       [:input {:type             "number"
                :min              1
@@ -185,7 +183,7 @@
                :value            games
                :on-change        #(re-frame/dispatch [::events/set-lab-games (.. % -target -value)])
                :aria-invalid     (nil? amount)
-               :aria-describedby (when note "lab-note")}]]
+               :aria-describedby (when problem "lab-note")}]]
      [:button.go {:type             "button"
                   :disabled         (or running? (some? problem))
                   :aria-describedby (when problem "lab-note")

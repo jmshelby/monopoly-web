@@ -632,7 +632,7 @@ test('scrolling keys work without clicking first', async ({page, isMobile}) => {
 // ======= Showdown ============================
 
 test('a showdown runs to the end and shows who won', async ({page}) => {
-  await startShowdown(page, 25)
+  await startShowdown(page, 250)
   await expect(button(page, 'Stop')).toBeVisible()
   await firstResult(page)
   await expect(page.locator('h2').getByText(/so far$/)).toBeVisible()
@@ -654,7 +654,7 @@ test('a showdown runs to the end and shows who won', async ({page}) => {
   expect(places.length).toBeGreaterThan(50)
   expect(places.filter(([, tops]) => tops > 1)).toEqual([])
   await expect(bars(page)).toHaveCount(4)
-  await expect(page.getByText('25games played')).toBeVisible()
+  await expect(page.getByText('250games played')).toBeVisible()
   await expect(button(page, 'Stop')).toHaveCount(0)
   await expect(page.getByRole('progressbar')).toHaveCount(0)
 
@@ -734,7 +734,7 @@ test('a showdown fits on a phone with text twice as large', async ({page}) => {
 })
 
 test('the navigation shows on every screen that a showdown is going', async ({page}) => {
-  await startShowdown(page, 25)
+  await startShowdown(page, 750)
   const running = navItem(page, /^Showdown ?, running$/)
   await expect(running).toBeVisible()
   await navItem(page, 'Watch').click()
@@ -746,11 +746,9 @@ test('the navigation shows on every screen that a showdown is going', async ({pa
   await expect(page.locator('nav .running')).toHaveCount(0)
 })
 
-test('a big showdown warns first, and stopping it keeps the results', async ({page}) => {
+test('stopping a big showdown keeps the results', async ({page}) => {
   await page.goto('/showdown')
-  await expect(page.getByText('Big runs')).toHaveCount(0)
   await button(page, '750').click()
-  await expect(page.getByText('Big runs can take 10 minutes or more, and longer on a phone.')).toBeVisible()
   // Still under the mouse, which mustn't hide that it's chosen
   await expect(button(page, '750')).toHaveCSS('background-color', 'rgb(207, 232, 213)')
   await button(page, 'Run 750 games').click()
@@ -896,20 +894,20 @@ test('the button that starts a showdown goes along with the rest in a short wind
 })
 
 test('a run goes on when its screen is left, with the players it started with', async ({page}) => {
-  await startShowdown(page, 25)
+  await startShowdown(page, 250)
   await firstResult(page)
   const names = await bars(page).locator('span').allTextContents()
   await navItem(page, 'Watch').click()
   await expect(bars(page)).toHaveCount(0)
   await page.getByRole('navigation').getByRole('link', {name: 'Showdown'}).click()
-  await expect(heading(page)).toHaveText(/^Running 25 games$|won|tied/)
+  await expect(heading(page)).toHaveText(/^Running 250 games$|won|tied/)
   expect((await bars(page).locator('span').allTextContents()).sort()).toEqual(names.sort())
   await finished(page)
-  await expect(page.getByText('25games played')).toBeVisible()
+  await expect(page.getByText('250games played')).toBeVisible()
 })
 
 test('a showdown leads to a game with the same players', async ({page}) => {
-  await startShowdown(page, 25)
+  await startShowdown(page, 750)
   await firstResult(page)
   await button(page, 'Stop').click()
   const names = await bars(page).locator('span').allTextContents()
@@ -921,7 +919,7 @@ test('a showdown leads to a game with the same players', async ({page}) => {
 
 test('a showdown is smooth, and needs no connection once it has started', async ({page, context, isMobile}) => {
   test.skip(isMobile, 'Once is enough')
-  await startShowdown(page, 100)
+  await startShowdown(page, 750)
   await firstResult(page)
   await context.setOffline(true)
   await page.evaluate(() => {
@@ -935,7 +933,7 @@ test('a showdown is smooth, and needs no connection once it has started', async 
     requestAnimationFrame(frame)
   })
   await finished(page)
-  await expect(page.getByText('100games played')).toBeVisible()
+  await expect(page.getByText('750games played')).toBeVisible()
   if (!process.env.CI) expect(await page.evaluate(() => window.longestGap)).toBeLessThan(200)
 })
 
@@ -944,8 +942,8 @@ test('without a connection, a showdown says so and can be tried again', async ({
   await expect(homeHeading(page)).toBeVisible()
   await context.setOffline(true)
   await navItem(page, 'Showdown').click()
-  await button(page, '25').click()
-  await button(page, 'Run 25 games').click()
+  await button(page, '750').click()
+  await button(page, 'Run 750 games').click()
   await expect(page.getByText("Couldn't load the games. Check your connection and try again.")).toBeVisible()
   await context.setOffline(false)
   await button(page, 'Run it again').click()
@@ -1336,7 +1334,7 @@ test('a game can be stopped or left before it is ready', async ({page}) => {
 })
 
 test('watching a game stops a showdown, which says so', async ({page}) => {
-  await startShowdown(page, 250)
+  await startShowdown(page, 750)
   await firstResult(page)
   await navItem(page, 'Watch').click()
   await button(page, 'Watch the game').click()
@@ -1350,26 +1348,31 @@ test('only one run goes on at a time', async ({page}) => {
   // Every run has workers of its own. Chromium gives one that has to stop two
   // seconds to finish what it's doing.
   const workersLeft = count => expect.poll(() => page.workers().length, {timeout: 10000}).toBe(count)
-  const oneNewWorker = async old => {
-    await expect.poll(() => page.workers().some(worker => worker !== old)).toBe(true)
-    await workersLeft(1)
-    expect(page.workers()[0]).not.toBe(old)
-    return page.workers()[0]
+  const newWorkers = async (count, old = []) => {
+    await expect.poll(() => page.workers().filter(worker => !old.includes(worker)).length).toBe(count)
+    await workersLeft(count)
+    const workers = page.workers()
+    expect(workers.filter(worker => old.includes(worker))).toEqual([])
+    return workers
   }
   await holdGames(page, 6000)
   await startShowdown(page, 750)
-  const showdown = await oneNewWorker()
+  const poolSize = await page.evaluate(() => {
+    const spare = Math.max(1, navigator.hardwareConcurrency - 1)
+    return matchMedia('(pointer: coarse)').matches ? Math.min(2, spare) : spare
+  })
+  const showdown = await newWorkers(poolSize)
   await navItem(page, 'Watch').click()
   await button(page, 'Watch the game').click()
   await expect(button(page, 'Stop')).toBeVisible()
-  const game = await oneNewWorker(showdown)
+  const game = await newWorkers(1, showdown)
 
   // Before the game is ready
   await navItem(page, 'Showdown').click()
   await button(page, 'Change players').click()
   await button(page, 'Run 750 games').click()
   await expect(heading(page)).toHaveText('Running 750 games')
-  await oneNewWorker(game)
+  await newWorkers(poolSize, game)
   await navItem(page, 'Watch').click()
   await expect(heading(page)).toHaveText('There’s no game to watch')
   await expect(page.getByText('Stopped because another run started.')).toBeVisible()
@@ -1563,7 +1566,7 @@ const runLab = async (page, games) => {
 test('the starter player runs in the Lab', async ({page, isMobile}) => {
   await page.goto('/lab')
   await expect(gamesBox(page)).toHaveValue('100')
-  await expect(page.getByText("Your code starts fresh every 50 games, so it can't remember anything for longer than that.")).toBeVisible()
+  await expect(page.getByText("Your code starts fresh every game, so it can't remember anything from one game to the next.")).toBeVisible()
   await runLab(page, 5)
   await expect(page.getByRole('heading', {name: /^Your player won \d+% of the games$/})).toBeVisible({timeout: 60000})
   await expect(button(page, 'Run')).toBeEnabled()
@@ -1588,7 +1591,7 @@ test('the Lab says what is wrong with the number of games', async ({page}) => {
   await expect(page.getByText('Enter a number from 1 to 750')).toBeVisible()
   await expect(button(page, 'Run')).toBeDisabled()
   await gamesBox(page).fill('750')
-  await expect(page.getByText('Big runs can take 10 minutes or more, and longer on a phone.')).toBeVisible()
+  await expect(page.getByText('Enter a number from 1 to 750')).toHaveCount(0)
   await expect(button(page, 'Run')).toBeEnabled()
 })
 
