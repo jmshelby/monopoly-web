@@ -68,12 +68,16 @@
   (let [html (screen)]
     (is (str/includes? html "There’s no game to watch"))
     (is (str/includes? html "No connection."))
-    (is (= ["Try again" "Change players"] (buttons html)))))
+    (is (= ["Try again" "Change players"] (buttons html))))
+  (testing "until the page is loaded again"
+    (dispatch [::events/watch-game])
+    (dispatch [::events/run-ended (get-in @app-db [:run :id]) {:status :failed :message "Too old." :reload? true}])
+    (is (= ["Reload the page" "Change players"] (buttons (screen))))))
 
 (deftest in-the-middle-of-a-game
   (show-game 1)
   (let [html (screen)]
-    (is (str/includes? html "Turn 2"))
+    (is (= ["Turn 2" "Maya"] (rest (re-find #"class=\"turn\"[^>]*>(.*?)<small>.*?</i>(.*?)</small>" html))))
     (is (= "Maya rolls 5 and moves to Reading Railroad" (said html)))
     (is (= ["Play" "Normal speed" "Skip to the end"] (take 3 (buttons html))))
     (is (= "Change players" (last (buttons html))))
@@ -145,7 +149,7 @@
 (deftest other-endings
   (doseq [[outcome text]
           [[{:status :limit :winner nil :message nil}
-            "This game reached the turn limit without a winner."]
+            "Nobody won. The game went on too long, so it was stopped."]
            [{:status :error :winner nil :message "Index out of bounds"}
             "This game stopped because of an error: Index out of bounds"]
            [{:status :error :winner nil :message ""}
@@ -181,11 +185,11 @@
   (dispatch [::events/set-watch-tab :log])
   (testing "has the latest entry first"
     (is (= [["2" "Maya rolls 5 and moves to Reading Railroad"]
-            ["2" "Leo buys Baltic Ave for $60"]
+            ["1" "Leo buys Baltic Ave for $60"]
             ["1" "Leo rolls 3 and moves to Baltic Ave"]]
            (log-entries (screen)))))
   (testing "with those of this turn marked"
-    (is (= 2 (count (re-seq #"class=\"now\"" (screen))))))
+    (is (= 1 (count (re-seq #"class=\"now\"" (screen))))))
   (dispatch [::events/seek 2])
   (dispatch [::events/set-watch-tab :moments])
   (is (= [["3" "Maya goes bankrupt to the bank"]] (log-entries (screen)))))
@@ -193,7 +197,7 @@
 (deftest a-long-log
   (let [entry (fn [i] {:tx (inc i) :frame (quot i 2) :text (str "Entry " i) :moment nil})
         data  (assoc recording
-                     :frames (vec (for [i (range 80)] {:tx (* 2 (inc i)) :cells [0 0 0] :cash [1 1 1] :worth [1 1 1] :out #{} :owners 0}))
+                     :frames (vec (for [i (range 80)] {:tx (* 2 (inc i)) :cells [0 0 0] :cash [1 1 1] :worth [1 1 1] :out #{} :owners 0 :player 0 :headline 0}))
                      :log    (mapv entry (range 160)))]
     (doseq [frame [0 24 25 60 79]]
       (show-game frame data)
@@ -209,7 +213,7 @@
   (dispatch [::events/read-log true])
   (is (not (str/includes? (screen) "Back to the latest")))
   (dispatch [::events/tick])
-  (is (= [["1" "Leo rolls 3 and moves to Baltic Ave"]] (log-entries (screen))))
+  (is (= [["1" "Leo buys Baltic Ave for $60"] ["1" "Leo rolls 3 and moves to Baltic Ave"]] (log-entries (screen))))
   (is (str/includes? (screen) "Turn 2"))
   (is (str/includes? (screen) "Back to the latest"))
   (dispatch [::events/read-log false])
@@ -220,13 +224,13 @@
 
 (deftest screen-readers-hear-turns-only-when-its-paused
   (show-game 0)
-  (is (= "Turn 1. Leo rolls 3 and moves to Baltic Ave" (heard (screen))))
+  (is (= "Turn 1, Leo. Leo buys Baltic Ave for $60" (heard (screen))))
   (dispatch [::events/toggle-play])
   (is (= "" (heard (screen))))
   (dispatch [::events/tick])
   (is (= "" (heard (screen))))
   (dispatch [::events/toggle-play])
-  (is (= "Turn 2. Maya rolls 5 and moves to Reading Railroad" (heard (screen))))
+  (is (= "Turn 2, Maya. Maya rolls 5 and moves to Reading Railroad" (heard (screen))))
   (testing "and how it ended"
     (dispatch [::events/seek 3])
-    (is (= "Turn 4. Nina wins with a net worth of $5,102!" (heard (screen))))))
+    (is (= "Turn 4, Leo. Nina wins with a net worth of $5,102!" (heard (screen))))))

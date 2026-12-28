@@ -48,15 +48,27 @@
  :playback/stop
  stop-playback!)
 
+;; Nobody would see a game that plays on a hidden page
+(defonce ^:private pause-when-hidden
+  (js/document.addEventListener "visibilitychange"
+                                #(when js/document.hidden
+                                   (re-frame/dispatch [::events/page-hidden]))))
+
 (re-frame/reg-cofx
- :reduced-motion?
+ :autoplay?
  (fn [cofx]
-   (assoc cofx :reduced-motion? (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)")))))
+   (assoc cofx :autoplay? (not (or js/document.hidden
+                                   (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)")))))))
 
 (re-frame/reg-fx
  :storage/write
  (fn [[key data]]
    (storage/write-edn! key data)))
+
+(re-frame/reg-fx
+ :page/reload
+ (fn [_]
+   (js/location.reload)))
 
 (re-frame/reg-fx
  :navigate

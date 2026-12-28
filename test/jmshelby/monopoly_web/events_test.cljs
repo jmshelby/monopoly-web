@@ -9,7 +9,7 @@
    [jmshelby.monopoly-web.strategies-test :refer [tunable]]
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.test-helpers
-    :refer [effects recording reduced-motion? stubbed-effects subscribed wins]]))
+    :refer [effects recording autoplay? stubbed-effects subscribed wins]]))
 
 (defn- dispatch
   "Handles the event, and returns the effects it asked for."
@@ -240,14 +240,14 @@
            (select-keys (watch) [:status :data :frame :playing? :message])))
     (is (nil? (:run @app-db))))
   (testing "unless the visitor prefers that nothing moves by itself"
-    (reset! reduced-motion? true)
+    (reset! autoplay? false)
     (is (not (asked-for? :playback/start (start-game))))
     (is (= [:ready false] ((juxt :status :playing?) (watch))))
     (testing "but then it can still be played"
       (is (asked-for? :playback/start (dispatch ::events/toggle-play)))
       (is (:playing? (watch)))))
   (testing "or is on another screen"
-    (reset! reduced-motion? false)
+    (reset! autoplay? true)
     (dispatch ::events/watch-game)
     (dispatch ::events/set-active-panel :home)
     (is (not (asked-for? :playback/start (dispatch ::events/run-results (run-id) [recording]))))
@@ -301,6 +301,12 @@
   (testing "and coming back doesn't lose the place"
     (dispatch ::events/set-active-panel :watch)
     (is (= [:ready 1 false] ((juxt :status :frame :playing?) (watch))))))
+
+(deftest hiding-the-page-pauses
+  (start-game)
+  (is (asked-for? :playback/stop (dispatch ::events/page-hidden)))
+  (is (= [:ready false] ((juxt :status :playing?) (watch))))
+  (is (= [] (dispatch ::events/page-hidden)) "nothing to do for a game that isn't playing"))
 
 (deftest replaying
   (start-game)
@@ -363,6 +369,13 @@
     (dispatch ::events/start-showdown)
     (is (= [:failed "Stopped because another run started."] ((juxt :status :message) (watch))))
     (is (= :running (:status (showdown)))))
+  (testing "and whether only loading the page again helps"
+    (dispatch ::events/watch-game)
+    (dispatch ::events/run-ended (run-id) {:status :failed :message "Too old" :reload? true})
+    (is (:reload? (watch)))
+    (dispatch ::events/watch-game)
+    (dispatch ::events/run-ended (run-id) {:status :failed :message "No connection" :reload? false})
+    (is (not (:reload? (watch)))))
   (testing "but a game that's here stays, however its run ends"
     (doseq [end! [#(dispatch ::events/run-ended (run-id) {:status :done})
                   #(dispatch ::events/run-ended (run-id) {:status :stopped})
@@ -385,9 +398,9 @@
     (is (= [2 1] [(frame) (:log-frame (watch))]))
     (dispatch ::events/read-log true)
     (is (= 1 (:log-frame (watch)))))
-  (testing "until the reader is done, or goes to another turn"
+  (testing "until the reader is done, goes to another turn or leaves"
     (doseq [event [[::events/read-log false] [::events/seek 0] [::events/replay]
-                   [::events/set-watch-tab :log]]]
+                   [::events/set-watch-tab :log] [::events/set-active-panel :lab]]]
       (dispatch ::events/read-log true)
       (is (some? (:log-frame (watch))))
       (apply dispatch event)

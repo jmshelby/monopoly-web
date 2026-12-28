@@ -2,6 +2,7 @@
   "Pieces shared by the screens."
   (:require
    [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.subs :as subs]))
 
@@ -59,6 +60,22 @@
   [item]
   (when (= item @(re-frame/subscribe [::subs/running]))
     [:i.running [:span.unseen ", running"]]))
+
+(defn change-and-focus!
+  "For a button that can go away when it's pressed: moves the keyboard to the
+  first of the elements that's there afterwards."
+  [event & element-ids]
+  (re-frame/dispatch event)
+  (re-frame/dispatch (into [::events/focus] element-ids)))
+
+(defn button
+  "A button that changes the screen, and then moves the keyboard to another
+  element."
+  [attributes event focus label]
+  [:button (assoc attributes
+                  :type     "button"
+                  :on-click #(change-and-focus! event focus))
+   label])
 
 (defn modified?
   "True for a click or key press with another key held down. Those are for the

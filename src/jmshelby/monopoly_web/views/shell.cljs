@@ -22,7 +22,7 @@
   key held down, as that opens the link somewhere else."
   [event]
   (when (and (= js/location.href (.. event -currentTarget -href))
-             (not (or (.-altKey event) (.-ctrlKey event) (.-metaKey event) (.-shiftKey event))))
+             (not (parts/modified? event)))
     (scrolling/go-to! 0)))
 
 (defn- link [target attributes label]

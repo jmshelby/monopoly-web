@@ -64,8 +64,9 @@
   "Run a job, one worker at a time. Returns a function that stops it.
 
   on-results gets a vector of new results, a few times a second at most.
-  on-end gets {:status :message :line} once, after the last results. The
-  status is :done, :stopped or :failed."
+  on-end gets {:status :message :line :reload?} once, after the last results.
+  The status is :done, :stopped or :failed. With reload? true, no run can work
+  until the page is loaded again."
   [{:keys [job on-results on-end prepare spawn batch-size tick-ms max-ticks flush-ms]
     :or   {prepare    prepare!
            spawn      start-worker
@@ -94,16 +95,14 @@
                 (when worker
                   ((:terminate! worker)))))
 
-            (end!
-              ([status] (end! status nil nil))
-              ([status message line]
-               (when-not (:ended? @run)
-                 (swap! run assoc :ended? true)
-                 (end-worker!)
-                 (try
-                   (flush!)
-                   (finally
-                     (on-end {:status status :message message :line line}))))))
+            (end! [status & {:keys [message line reload?] :or {reload? false}}]
+              (when-not (:ended? @run)
+                (swap! run assoc :ended? true)
+                (end-worker!)
+                (try
+                  (flush!)
+                  (finally
+                    (on-end {:status status :message message :line line :reload? reload?})))))
 
             ;; Ticks and not the time, because a phone that sleeps pauses the
             ;; worker and the ticks, but not the clock
@@ -113,7 +112,7 @@
                 (swap! run assoc :ticker
                        (js/setInterval
                         #(when (= max-ticks (vswap! ticks inc))
-                           (end! :failed "The run got stuck for 30 seconds, so it was stopped." nil))
+                           (end! :failed :message "The run got stuck for 30 seconds, so it was stopped."))
                         tick-ms))))
 
             (receive! [batch {:keys [type value version message line]}]
@@ -121,19 +120,19 @@
               (case type
                 :ready    (if (= version/id version)
                             ((:post! (:worker @run)) (pr-str batch))
-                            (end! :failed "The site was updated. Reload the page and try again." nil))
+                            (end! :failed :message "The site was updated. Reload the page and try again." :reload? true))
                 :progress nil
                 :result   (do
                             (swap! run update :results conj value)
                             (when-not (:flush-timer @run)
                               (swap! run assoc :flush-timer (js/setTimeout flush! flush-ms))))
                 :finished (next-batch!)
-                :error    (end! :failed message line)))
+                :error    (end! :failed :message message :line line)))
 
             (cannot-run! [^js error]
               ;; The browser doesn't log errors from a worker that's ended right away
               (js/console.error (or (.-message error) error))
-              (end! :failed "Couldn't run the games. Reload the page and try again." nil))
+              (end! :failed :message "Couldn't run the games. Reload the page and try again." :reload? true))
 
             (next-batch! []
               (end-worker!)
@@ -150,5 +149,5 @@
                 (end! :done)))]
       (.then (prepare)
              #(when-not (:ended? @run) (next-batch!))
-             #(end! :failed "Couldn't load the games. Check your connection and try again." nil))
+             #(end! :failed :message "Couldn't load the games. Check your connection and try again."))
       #(end! :stopped))))

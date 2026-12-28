@@ -103,6 +103,8 @@
 
 ;; ======= Squares =============================
 
+(def ^:private jail 10)
+
 (def ^:private squares
   "What's always on each square. Words are at the inner edge, and tokens beside
   them. Nobody's token stays on Go to Jail, so its words can be in the middle."
@@ -124,9 +126,10 @@
 
 (defn- facts
   "What a square shows, in words."
-  [{:keys [player houses] :or {houses 0}} players landings]
+  [{:keys [player houses mortgaged] :or {houses 0}} players landings]
   (cond-> []
     player         (conj (str "owned by " (:name (nth players player))))
+    mortgaged      (conj "mortgaged")
     (= 5 houses)   (conj "hotel")
     (< 0 houses 5) (conj (labels/counted houses "house"))
     landings       (conj (labels/counted landings "landing"))))
@@ -136,12 +139,14 @@
   those of the board."
   [number {:keys [frame players heat]}]
   (let [{:keys [label property]} (squares number)
-        owned                    (get (:owners frame) property)
-        facts                    (facts owned players (when heat (nth heat number)))]
+        owned                    (get (:owners frame) property)]
     {:label label
-     :facts (if (and property (not owned))
-              (into ["nobody owns it"] facts)
-              facts)}))
+     :facts (vec (concat (when (and property (not owned))
+                           ["nobody owns it"])
+                         (when (= jail number)
+                           (for [seat (sort (:jail frame))]
+                             (str (:name (nth players seat)) " is in jail")))
+                         (facts owned players (when heat (nth heat number)))))}))
 
 (defn- rect [[x y w h] attributes]
   [:rect (merge {:x x :y y :width w :height h} attributes)])
@@ -171,7 +176,7 @@
 
 (defn- square
   "One square. landings is nil when the heat map is off."
-  [number {:keys [player houses] :as owned} players landings most]
+  [number {:keys [player houses mortgaged] :as owned} players landings most]
   (let [{:keys [label property color lines size depth]} (squares number)
         x     (left-edge number)
         w     (width number)
@@ -183,6 +188,9 @@
       {:class "square" :fill (if share (heat-color share) paper) :stroke "#4d6b5c"}]
      (when property
        [rect (place [x 620 w 16]) {:class "group" :fill color}])
+     ;; Not over the group's color, which would look like another one
+     (when (and mortgaged (not landings))
+       [rect (place [x 636 w 64]) {:class "mortgaged" :fill "#0c1a15" :fill-opacity 0.45}])
      (cond
        landings
        [text (spot number 40 0) 24 {:class "count" :fill (heat-text-color share)} [(str landings)]]
@@ -247,5 +255,10 @@
                     :when (not (contains? (:out frame) seat))
                     :let [cell    (nth (:cells frame) seat)
                           [x y r] (token-spot cell (:token-depth (squares cell)) seat (count players) (some? heat))]]
-                [:circle {:key seat :cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
-                 [:title name]])))]]))
+                [:<> {:key seat}
+                 [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
+                  [:title name]]
+                 ;; Bars
+                 (when (contains? (:jail frame) seat)
+                   [:path {:d (str "M" (- x 4) " " (- y r) "v" (* 2 r) "M" (+ x 4) " " (- y r) "v" (* 2 r))
+                           :stroke "#0c1a15" :stroke-width 3}])])))]]))

@@ -26,6 +26,11 @@
 (defn- card [text]
   (first (filter #(= text (:text %)) (:cards defs/board))))
 
+(defn- player-card
+  "The card that has its player collect from or pay every other player."
+  [effect]
+  (first (filter #(and (= :player/count (:card.cash/multiplier %)) (= effect (:card/effect %))) (:cards defs/board))))
+
 (defn- repair-payments
   "What the engine records for a repair card that costs $25 a house and $100 a hotel."
   [houses hotels]
@@ -111,6 +116,15 @@
       "Leo pays $299 rent to Omar"   nil   299
       "Leo pays $300 rent to Omar"   :rent 300
       "Leo pays $1,100 rent to Omar" :rent 1100)))
+
+(deftest cards-between-players
+  ;; The engine settles these with the bank, though the card says otherwise
+  (is (= ["Leo draws a card: \"It is your birthday. Collect $10 from every player\""
+          "Leo collects $20 from the bank, which settles it for everyone"]
+         (map :text (entries [{:type :card-draw :player "A" :card (player-card :collect)}
+                              {:type :payment :from :bank :to "A" :amount 20 :reason :card :card (player-card :collect)}]))))
+  (is (= ["Leo pays $100 to the bank, which settles it for everyone"]
+         (texts {:type :payment :from "A" :to :bank :amount 100 :reason :card :card (player-card :pay)}))))
 
 (deftest repair-cards
   (is (= ["Leo pays $200 to the bank"] (apply texts (repair-payments 0 2))))
@@ -267,6 +281,29 @@
       (assoc bankrupt :cash 0 :cash-from-assets 0 :properties {})
       "Omar goes bankrupt to the bank"
       {:type :bankruptcy :player "B" :to :bank :cash 6 :properties {:baltic-ave {}}})))
+
+(deftest bankrupt-over-rent-tax-or-a-card
+  (let [move     (fn [from to] {:type :move :driver :dice :player "A" :before-cell from :after-cell to})
+        go       {:type :payment :from :bank :to "A" :amount 200 :reason :allowance}
+        bankrupt {:type :bankruptcy :player "A" :to :bank :cash 6 :properties {} :owed 100}
+        ending   (fn [& txs] (last (apply texts txs)))]
+    (is (= "Leo lands on Boardwalk, can't pay $1,400 rent to Omar and goes bankrupt. Omar gets $1,012 and 1 property"
+           (ending (move 36 39) (move 36 39)
+                   {:type :liquidate-assets :player "A" :proceeds 1000}
+                   (assoc bankrupt :to "B" :owed 1400 :cash 12 :cash-from-assets 1000 :properties {:baltic-ave {}}))))
+    (is (= "Leo lands on Boardwalk, can't pay $50 rent to Omar and goes bankrupt"
+           (ending (move 36 39) (assoc bankrupt :to "B" :owed 50 :cash 0))))
+    (is (= "Leo lands on Boardwalk, can't pay $50 rent to Omar and goes bankrupt. Omar completes the blue group"
+           (:text (last (entries [(move 36 39) (assoc bankrupt :to "B" :owed 50)]
+                                 [{:tx 2 :player "2" :group :blue}])))))
+    (is (= "Leo lands on Income Tax, can't pay $200 tax and goes bankrupt"
+           (ending (move 36 4) go (assoc bankrupt :owed 200))))
+    (is (= "Leo draws a card, can't pay the $50 it costs and goes bankrupt"
+           (ending (move 0 7) {:type :card-draw :player "A" :card (player-card :pay)} (assoc bankrupt :owed 50))))
+    (testing "the hotels on a repair card"
+      (is (= "Leo draws a card, can't pay the $100 it costs and goes bankrupt"
+             (ending (move 0 7) {:type :card-draw :player "A" :card (:card (first (repair-payments 0 1)))}
+                     (first (repair-payments 0 1)) bankrupt))))))
 
 (deftest bankrupt-over-bail
   (let [roll     {:type :roll :player "A" :roll [1 2]}

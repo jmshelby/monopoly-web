@@ -31,7 +31,9 @@
       (property-label name))))
 
 (defn group-label [group]
-  (str/replace (name group) "-" " "))
+  (if (= :purple group)
+    "pink" ; as it is on the board
+    (str/replace (name group) "-" " ")))
 
 (def ^:private raw-property-name
   (->> (:properties defs/board)

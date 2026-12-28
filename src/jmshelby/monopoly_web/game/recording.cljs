@@ -16,27 +16,30 @@
 (defn- playing? [player]
   (= :playing (:status player)))
 
-(defn- frame [{:keys [players transactions] :as state}]
+(defn- seats
+  "The seats of the players that f is true for."
+  [f players]
+  (into #{} (keep-indexed (fn [seat player] (when (f player) seat))) players))
+
+(defn- frame
+  "What there is to see at the end of a turn. player-id is whose turn it was."
+  [{:keys [players transactions] :as state} player-id]
   ;; Workaround for a core issue: a player who goes bankrupt to the bank keeps
   ;; their cash, so anyone out of the game is shown with nothing.
   ;; https://github.com/jmshelby/monopoly/issues/48
   (let [of-players-still-in (fn [f] (mapv #(if (playing? %) (f %) 0) players))]
     {:tx     (count transactions)
+     :player (.indexOf (mapv :id players) player-id)
      :cells  (mapv :cell-residency players)
      :cash   (of-players-still-in :cash)
      :worth  (of-players-still-in #(+ (:cash %) (util/player-property-sell-worth state (:id %))))
-     :out    (into #{} (keep-indexed (fn [seat player] (when-not (playing? player) seat))) players)
+     :out    (seats (complement playing?) players)
+     :jail   (seats #(and (playing? %) (:jail-spell %)) players)
      :owners (into {}
                    (for [[seat {:keys [properties]}] (map-indexed vector players)
-                         [property {:keys [house-count]}] properties]
-                     [property {:player seat :houses house-count}]))}))
-
-(defn- with-last-frame
-  "The frames, with one for how the game ended if the last one isn't that."
-  [frames {:keys [transactions] :as state}]
-  (if (= (count transactions) (:tx (peek frames)))
-    frames
-    (conj frames (frame state))))
+                         [property {:keys [house-count status]}] properties]
+                     [property (cond-> {:player seat :houses house-count}
+                                 (= :mortgaged status) (assoc :mortgaged true))]))}))
 
 ;; ======= New monopolies ======================
 
@@ -167,29 +170,55 @@
     (catch :default e
       {:state state :error (or (ex-message e) (str e))})))
 
-(defn- rolled? [before after]
-  (some #(= :roll (:type %))
-        (subvec (:transactions after) (count (:transactions before)))))
+(defn- with-debts
+  "A game that also records what a bankrupt player couldn't pay, as :owed in
+  the transaction of their bankruptcy. The engine leaves that out."
+  [state]
+  (update-in state [:functions :make-requisite-payment]
+             (fn [pay]
+               (fn [before debtor creditor amount follow-up]
+                 (let [after       (pay before debtor creditor amount follow-up)
+                       ;; Someone who could pay their bail can then land on rent
+                       ;; they can't pay, all as part of the first payment
+                       unexplained (fn [i {:keys [type player owed]}]
+                                     (when (and (= [:bankruptcy debtor] [type player]) (not owed))
+                                       i))
+                       bankruptcy  (first (keep-indexed unexplained (:transactions after)))]
+                   (cond-> after
+                     bankruptcy (assoc-in [:transactions bankruptcy :owed] amount)))))))
 
 (defn- play-through
-  "Plays a game as core/rand-game-end-state does, keeping a frame for each
-  roll of the dice, and one for the end. Calls on-turn after each roll."
+  "Plays a game as core/rand-game-end-state does, keeping a frame for the end
+  of each turn. A turn lasts until another player does something, or the same
+  one rolls again. So it has what someone does before they roll, such as
+  paying bail, and what they build afterwards. Calls on-turn after each roll."
   [players on-turn]
-  (loop [before     (core/init-game-state (mapv #(play/spec % nil) players))
+  (loop [before     (with-debts (core/init-game-state (mapv #(play/spec % nil) players)))
          steps      0
+         turn       nil ; {:player :rolled?}
          frames     []
          monopolies []]
     (let [{:keys [state error]} (advance before)
-          turn?      (rolled? before state)
-          frames     (cond-> frames turn? (conj (frame state)))
+          player     (get-in before [:current-turn :player])
+          added      (subvec (:transactions state) (count (:transactions before)))
+          rolls?     (boolean (some #(= :roll (:type %)) added))
+          new-turn?  (and (seq added)
+                          (or (not= player (:player turn))
+                              (and rolls? (:rolled? turn))))
+          frames     (cond-> frames
+                       (and turn new-turn?) (conj (frame before (:player turn))))
+          turn       (cond
+                       new-turn? {:player player :rolled? rolls?}
+                       rolls?    (assoc turn :rolled? true)
+                       :else     turn)
           monopolies (into monopolies (new-monopolies before state players))]
-      (when turn? (on-turn))
+      (when rolls? (on-turn))
       (if (or error (= :complete (:status state)) (>= steps play/max-steps))
         {:state      state
          :error      error
-         :frames     (with-last-frame frames state)
+         :frames     (conj frames (frame state (or (:player turn) player)))
          :monopolies monopolies}
-        (recur state (inc steps) frames monopolies)))))
+        (recur state (inc steps) turn frames monopolies)))))
 
 (def everyone-bankrupt
   "The message of a game that ends without anyone left."
@@ -216,6 +245,19 @@
            :boards boards
            :frames (mapv #(update % :owners index) frames))))
 
+(defn- with-headlines
+  "Adds the position in the log of each turn's most important entry to its
+  frame, as :headline. It's the last one, if several matter as much."
+  [frames log transactions]
+  (let [entries    (group-by #(:frame (nth log %)) (range (count log)))
+        importance (fn [index]
+                     (let [entry (nth log index)]
+                       (log/importance entry (nth transactions (dec (:tx entry))))))]
+    (vec (map-indexed (fn [index frame]
+                        (assoc frame :headline (when-let [indexes (entries index)]
+                                                 (apply max-key importance indexes))))
+                      frames))))
+
 (defn record
   "Plays one game and records it. players are in playing order. The same
   seed plays the same game. on-turn is called with nothing after each turn,
@@ -225,16 +267,17 @@
    (let [seed (rng/normalize seed)]
      (binding [rng/*rng* (rng/make seed)]
        (let [{:keys [state frames monopolies] :as game} (play-through players on-turn)
-             outcome (outcome game players)]
+             outcome (outcome game players)
+             log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
+                           (log/entries state players monopolies))]
          (with-boards
            {:seed    seed
             :players (vec players)
-            :frames  frames
+            :frames  (with-headlines frames log (:transactions state))
             :moves   (into []
                            (keep-indexed (fn [i {:keys [type after-cell]}]
                                            (when (= :move type) [(inc i) after-cell])))
                            (:transactions state))
-            :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
-                           (log/entries state players monopolies))
+            :log     log
             :numbers (numbers state frames players (:winner outcome))
             :outcome outcome}))))))

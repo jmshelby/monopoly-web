@@ -13,22 +13,22 @@
   (atom []))
 
 (def ^:private browser-effects
-  [:run/start :run/stop :run/prepare :playback/start :playback/stop :storage/write :navigate :focus])
+  [:run/start :run/stop :run/prepare :playback/start :playback/stop :storage/write :navigate :focus :page/reload])
 
-(def reduced-motion?
-  "Whether the visitor prefers that nothing moves by itself."
-  (atom false))
+(def autoplay?
+  "Whether a game may start playing by itself."
+  (atom true))
 
 (def stubbed-effects
   "A fixture that keeps events from doing anything."
   {:before (fn []
              (reset! effects [])
-             (reset! reduced-motion? false)
-             (re-frame/reg-cofx :reduced-motion? #(assoc % :reduced-motion? @reduced-motion?))
+             (reset! autoplay? true)
+             (re-frame/reg-cofx :autoplay? #(assoc % :autoplay? @autoplay?))
              (doseq [effect browser-effects]
                (re-frame/reg-fx effect #(swap! effects conj [effect %]))))
    :after  (fn []
-             (re-frame/clear-cofx :reduced-motion?)
+             (re-frame/clear-cofx :autoplay?)
              (run! re-frame/clear-fx browser-effects))})
 
 ;; ======= Subscriptions and screens ===========
@@ -75,16 +75,19 @@
    :players [{:id "a" :name "Leo" :color 1 :strategy :shark :settings {}}
              {:id "b" :name "Maya" :color 0 :strategy :steady :settings {}}
              {:id "c" :name "Nina" :color 5 :strategy :cautious :settings {}}]
-   :boards  [{}
-             {:baltic-ave {:player 0 :houses 0}}
+   :boards  [{:baltic-ave {:player 0 :houses 0}}
              {:baltic-ave {:player 2 :houses 3}}]
-   :frames  [{:tx 2 :cells [3 0 0] :cash [1500 1500 1500] :worth [1500 1500 1500] :out #{} :owners 0}
-             {:tx 4 :cells [3 5 0] :cash [1440 1500 1500] :worth [1470 1500 1500] :out #{} :owners 1}
-             {:tx 7 :cells [3 5 3] :cash [1440 0 2900] :worth [1470 0 2900] :out #{1} :owners 1}
-             {:tx 9 :cells [3 5 3] :cash [0 0 4400] :worth [0 0 5102] :out #{0 1} :owners 2}]
+   :frames  [{:tx 3 :player 0 :cells [3 0 0] :cash [1440 1500 1500] :worth [1470 1500 1500]
+              :out #{} :jail #{} :owners 0 :headline 1}
+             {:tx 4 :player 1 :cells [3 5 0] :cash [1440 1500 1500] :worth [1470 1500 1500]
+              :out #{} :jail #{} :owners 0 :headline 2}
+             {:tx 7 :player 2 :cells [3 5 3] :cash [1440 0 2900] :worth [1470 0 2900]
+              :out #{1} :jail #{} :owners 0 :headline 4}
+             {:tx 9 :player 0 :cells [3 5 3] :cash [0 0 4400] :worth [0 0 5102]
+              :out #{0 1} :jail #{} :owners 1 :headline 5}]
    :moves   [[2 3] [4 5] [6 3] [8 3]]
    :log     [{:tx 2 :frame 0 :text "Leo rolls 3 and moves to Baltic Ave" :moment nil}
-             {:tx 3 :frame 1 :text "Leo buys Baltic Ave for $60" :moment nil}
+             {:tx 3 :frame 0 :text "Leo buys Baltic Ave for $60" :moment nil}
              {:tx 4 :frame 1 :text "Maya rolls 5 and moves to Reading Railroad" :moment nil}
              {:tx 6 :frame 2 :text "Nina rolls 3 and moves to Baltic Ave" :moment nil}
              {:tx 7 :frame 2 :text "Maya goes bankrupt to the bank" :moment :bankruptcy}

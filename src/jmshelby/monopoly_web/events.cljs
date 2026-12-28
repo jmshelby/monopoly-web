@@ -37,11 +37,24 @@
 (re-frame/reg-event-fx
  ::set-active-panel
  (fn [{:keys [db]} [_ route stop]]
-   (let [db (assoc db :active-panel route :stop stop)]
+   (let [db (-> (assoc db :active-panel route :stop stop)
+                ;; The log is at its top when Watch opens again
+                (assoc-in [:watch :log-frame] nil))]
      (cond-> {:db db}
        (and (not= :watch route)
             (get-in db [:watch :playing?])) (merge (pause db))
        (#{:showdown :watch} route)          (assoc :run/prepare nil)))))
+
+(re-frame/reg-event-fx
+ ::page-hidden
+ (fn [{:keys [db]} _]
+   (when (get-in db [:watch :playing?])
+     (pause db))))
+
+(re-frame/reg-event-fx
+ ::reload-page
+ (fn [_ _]
+   {:page/reload nil}))
 
 (re-frame/reg-event-fx
  ::focus
@@ -119,18 +132,19 @@
 (defn- end-loading
   "What Watch does when its run ends. Usually nothing, because by then it has
   the game. Its own Stop button doesn't end up here."
-  [{:keys [status] :as watch} ended message]
+  [{:keys [status] :as watch} ended message reload?]
   (if (= :loading status)
     (assoc watch
            :status  :failed
+           :reload? reload?
            :message (if (= :stopped ended)
                       "Stopped because another run started."
                       (or message "The run stopped because of an error.")))
     watch))
 
-(defn- end-run [db status message]
+(defn- end-run [db status message reload?]
   (-> (if (= :watch (get-in db [:run :owner]))
-        (update db :watch end-loading status message)
+        (update db :watch end-loading status message reload?)
         (update db (get-in db [:run :owner]) assoc :status status :message message))
       (assoc :run nil)))
 
@@ -141,7 +155,7 @@
   [db owner job]
   (let [run-id (str (random-uuid))]
     {:db        (assoc (cond-> db
-                         (:run db) (end-run :stopped (stopped-message db " because another run started")))
+                         (:run db) (end-run :stopped (stopped-message db " because another run started") false))
                        :run {:id run-id :owner owner})
      :run/start {:run-id run-id :job job}}))
 
@@ -164,23 +178,24 @@
 
 (re-frame/reg-event-fx
  ::run-results
- [(re-frame/inject-cofx :reduced-motion?)]
- (fn [{:keys [db reduced-motion?]} [_ run-id results]]
+ [(re-frame/inject-cofx :autoplay?)]
+ (fn [{:keys [db autoplay?]} [_ run-id results]]
    (when (current-run? db run-id)
      (if (= :watch (get-in db [:run :owner]))
-       (show-game db (first results) (and (= :watch (:active-panel db)) (not reduced-motion?)))
+       (show-game db (first results) (and autoplay? (= :watch (:active-panel db))))
        {:db (update db (get-in db [:run :owner]) add-results results)}))))
 
 (re-frame/reg-event-db
  ::run-ended
- (fn [db [_ run-id {:keys [status message]}]]
+ (fn [db [_ run-id {:keys [status message reload?]}]]
    (if (current-run? db run-id)
      (end-run db status (case status
                           :done    nil
                           :stopped (stopped-message db "")
                           :failed  (if (str/blank? message)
                                      "The run stopped because of an error."
-                                     message)))
+                                     message))
+              reload?)
      db)))
 
 ;; Ends in ::run-ended, after the last results

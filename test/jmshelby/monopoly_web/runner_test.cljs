@@ -74,9 +74,10 @@
 (defn- ends [{:keys [events]}]
   (map second (filter #(= :end (first %)) @events)))
 
-(def ^:private done    {:status :done :message nil :line nil})
-(def ^:private stopped {:status :stopped :message nil :line nil})
-(defn- failed [message] {:status :failed :message message :line nil})
+(def ^:private done    {:status :done :message nil :line nil :reload? false})
+(def ^:private stopped {:status :stopped :message nil :line nil :reload? false})
+(defn- failed [message] {:status :failed :message message :line nil :reload? false})
+(defn- needs-reload [message] (assoc (failed message) :reload? true))
 
 ;; ======= Waiting =============================
 
@@ -275,14 +276,14 @@
           (reply! outdated {:type :ready :version "another"}))
         #(wait 20)
         (fn []
-          (is (= [[:results [:a]] [:end {:status :failed :message "bad" :line 4}]] @(:events lab)))
+          (is (= [[:results [:a]] [:end (assoc (failed "bad") :line 4)]] @(:events lab)))
           (is (= [[:results [:a]]
-                  [:end (failed "Couldn't run the games. Reload the page and try again.")]]
+                  [:end (needs-reload "Couldn't run the games. Reload the page and try again.")]]
                  @(:events broken)))
-          (is (= [[:end (failed "The site was updated. Reload the page and try again.")]]
+          (is (= [[:end (needs-reload "The site was updated. Reload the page and try again.")]]
                  @(:events outdated)))
           (is (empty? @(:jobs (first @(:workers outdated)))))
-          (is (= [[:end (failed "Couldn't run the games. Reload the page and try again.")]]
+          (is (= [[:end (needs-reload "Couldn't run the games. Reload the page and try again.")]]
                  @(:events no-worker)))
           (is (= ["Not allowed" "broken"] @logged) "the reasons are in the console")
           (is (= [[:end (failed "Couldn't load the games. Check your connection and try again.")]]

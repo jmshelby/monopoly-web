@@ -102,6 +102,25 @@
               "Park Place, owned by Leo, 3 houses" "Boardwalk, owned by Leo, hotel"]
              (filter #(str/includes? % "owned") (square-titles html)))))))
 
+(deftest mortgaged-properties
+  (let [mortgaged (assoc-in frame [:owners :oriental-ave :mortgaged] true)
+        marks     #(rects (draw %) "mortgaged")]
+    (is (empty? (marks {})))
+    (is (= 1 (count (marks {:frame mortgaged}))))
+    (is (= {:label "Oriental Ave" :facts ["owned by Omar" "mortgaged"]}
+           (board/about 6 {:frame mortgaged :players players})))
+    (testing "but not on the heat map, which hides the owners too"
+      (is (empty? (marks {:frame mortgaged :heat (vec (repeat 40 0))}))))))
+
+(deftest in-jail-or-visiting
+  ;; Nina is out, and Omar is on that square too
+  (let [jailed (assoc frame :jail #{3})]
+    (is (= 0 (count (elements (draw {}) "path"))))
+    (is (= 1 (count (elements (draw {:frame jailed}) "path"))))
+    (is (= {:label "Jail" :facts ["Omar is in jail"]} (board/about 10 {:frame jailed :players players})))
+    (is (= {:label "Jail" :facts []} (board/about 10 {:frame frame :players players})))
+    (is (= {:label "Go" :facts []} (board/about 0 {:frame jailed :players players})))))
+
 ;; ======= Looking at a square =================
 
 (deftest finding-the-square-at-a-point

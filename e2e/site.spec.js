@@ -1024,8 +1024,11 @@ const entries = page => page.locator('.list li')
 const said = page => page.locator('.say')
 const heat = page => page.getByRole('switch', {name: 'Heat map'})
 
-const turn = async page => Number((await page.locator('.turn').textContent()).match(/^Turn (\d+)$/)[1])
-const atTurn = (page, turn) => expect(page.locator('.turn')).toHaveText(`Turn ${turn}`)
+// With the name of the player whose turn it is
+const turn = async page => Number((await page.locator('.turn').textContent()).match(/^Turn (\d+)\D/)[1])
+const atTurn = (page, turn) => expect(page.locator('.turn')).toHaveText(new RegExp(`^Turn ${turn}\\D`))
+// New buttons ignore presses at first
+const buttonsWork = page => page.waitForTimeout(600)
 const seek = async (page, turn) => {
   await slider(page).fill(String(turn - 1))
   await atTurn(page, turn)
@@ -1033,12 +1036,16 @@ const seek = async (page, turn) => {
 const skipToEnd = async page => {
   await button(page, 'Skip to the end').click()
   await expect(button(page, 'Replay')).toBeVisible()
+  await buttonsWork(page)
 }
 const openTab = async (page, name) => {
   await tab(page, name).click()
   await expect(page.getByRole('tabpanel', {name})).toBeVisible()
 }
-const gameReady = page => expect(tab(page, 'Big moments')).toBeVisible({timeout: 60000})
+const gameReady = async page => {
+  await expect(tab(page, 'Big moments')).toBeVisible({timeout: 60000})
+  await buttonsWork(page)
+}
 
 const names = page => page.locator('.nm').evaluateAll(all => all.map(e => e.value))
 
@@ -1137,7 +1144,7 @@ test('nothing gives away how the game ends', async ({page}) => {
   await expect(entries(page).first()).toContainText(/^10/)
   const turns = (await entries(page).locator('span:first-child').allTextContents()).map(Number)
   expect(Math.max(...turns)).toBe(10)
-  await expect(page.locator('main')).not.toContainText(/wins with|without a winner/)
+  await expect(page.locator('main')).not.toContainText(/wins with|Nobody won/)
   await expect(page.getByRole('button', {name: /Replay|New game/})).toHaveCount(0)
   await openTab(page, 'Numbers')
   await expect(page.getByRole('tabpanel')).toHaveText('The numbers fill in when the game ends.')
@@ -1148,7 +1155,7 @@ test('nothing gives away how the game ends', async ({page}) => {
   await skipToEnd(page)
   await atTurn(page, last)
   await expect(page.getByRole('tabpanel')).toContainText('Rent paid')
-  await expect(said(page)).toHaveText(/wins with a net worth of|without a winner|because of an error|Everyone went bankrupt/)
+  await expect(said(page)).toHaveText(/wins with a net worth of|Nobody won|because of an error|Everyone went bankrupt/)
 })
 
 test('the heat map counts the landings so far', async ({page}) => {
@@ -1178,7 +1185,7 @@ test('a replay is the same game, and needs no connection', async ({page, context
   const lastEntry = await entries(page).first().textContent()
   await context.setOffline(true)
   await button(page, 'Replay').click()
-  await expect(page.locator('.turn')).toHaveText('Turn 1')
+  await atTurn(page, 1)
   await expect(button(page, 'Replay')).toHaveCount(0)
   await expect.poll(() => turn(page)).toBeGreaterThan(2)
   await skipToEnd(page)
@@ -1208,6 +1215,54 @@ test('a new game has the same players in the same order', async ({page}) => {
   await expect.poll(async () => (await names(page))[0]).toBe(starts(first))
 })
 
+test('pressing twice never loses the game', async ({page, isMobile}) => {
+  await startGame(page)
+  // Where a button was, so also on another one that takes its place
+  const pressTwice = async name => {
+    const {x, y, width, height} = await button(page, name).boundingBox()
+    const press = () => page[isMobile ? 'touchscreen' : 'mouse'][isMobile ? 'tap' : 'click'](x + width / 2, y + height / 2)
+    await press()
+    await page.waitForTimeout(250)
+    await press()
+    await buttonsWork(page)
+  }
+  await pressTwice('Skip to the end')
+  await expect(button(page, 'Replay')).toBeVisible()
+  await pressTwice('Replay')
+  await expect(button(page, 'Pause')).toBeVisible()
+  await expect.poll(() => turn(page)).toBeGreaterThan(2)
+  await skipToEnd(page)
+  await pressTwice('Change players')
+  await expect(heading(page)).toHaveText('Who’s at the table?')
+})
+
+test('a game pauses when the page is hidden', async ({page}) => {
+  await startGame(page)
+  await expect(button(page, 'Pause')).toBeVisible()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', {get: () => true})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(button(page, 'Play')).toBeVisible()
+})
+
+test('amounts and the numbers fit', async ({page}) => {
+  await startGame(page)
+  await skipToEnd(page)
+  const amount = page.locator('.stand span:last-child').first()
+  const height = () => amount.evaluate(e => e.getBoundingClientRect().height)
+  await amount.evaluate(e => e.textContent = '$5')
+  const oneLine = await height()
+  await amount.evaluate(e => e.textContent = '$10,841')
+  expect(await height()).toBe(oneLine)
+  expect(await amount.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+
+  // The numbers make the page longer, and don't scroll in a box
+  const panel = page.getByRole('tabpanel')
+  await openTab(page, 'Numbers')
+  expect(await panel.evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0)
+})
+
 test('home goes straight to a game with the saved table', async ({page}) => {
   await page.goto('/watch')
   await nameBox(page, 1).fill('Zelda')
@@ -1226,6 +1281,7 @@ test('a game can be stopped or left before it is ready', async ({page}) => {
   await page.goto('/watch')
   await button(page, 'Watch the game').click()
   await expect(page.getByText('The whole game is played first')).toBeVisible()
+  await buttonsWork(page)
   await button(page, 'Stop').click()
   await expect(heading(page)).toHaveText('Who’s at the table?')
   await page.waitForTimeout(4000)
@@ -1239,7 +1295,7 @@ test('a game can be stopped or left before it is ready', async ({page}) => {
   await navItem(page, 'Watch').click()
   await gameReady(page)
   await page.waitForTimeout(1000)
-  await expect(page.locator('.turn')).toHaveText('Turn 1')
+  await atTurn(page, 1)
   await expect(button(page, 'Play')).toBeVisible()
 })
 
@@ -1289,6 +1345,7 @@ test('only one run goes on at a time', async ({page}) => {
   await button(page, 'New game, same players').click()
   await expect(button(page, 'Stop')).toBeVisible()
   await workersLeft(1)
+  await buttonsWork(page)
   await button(page, 'Stop').click()
   await workersLeft(0)
 })
@@ -1316,6 +1373,7 @@ test('without a connection, Watch says so and can try again', async ({page, cont
   await navItem(page, 'Watch').click()
   await button(page, 'Watch the game').click()
   await expect(page.getByText("Couldn't load the games. Check your connection and try again.")).toBeVisible()
+  await buttonsWork(page)
   await context.setOffline(false)
   await button(page, 'Try again').click()
   await gameReady(page)
@@ -1381,7 +1439,7 @@ test('a game waits to be played for visitors who prefer less motion', async ({pa
   await page.emulateMedia({reducedMotion: 'reduce'})
   await startGame(page)
   await page.waitForTimeout(1000)
-  await expect(page.locator('.turn')).toHaveText('Turn 1')
+  await atTurn(page, 1)
   await button(page, 'Play').click()
   await expect.poll(() => turn(page)).toBeGreaterThan(2)
 })
@@ -1407,8 +1465,8 @@ test('Watch can be used with a keyboard', async ({page, isMobile}) => {
   await expect(slider(page)).toBeFocused()
   await page.keyboard.press('Home')
   await page.keyboard.press('ArrowRight')
-  await expect(page.locator('.turn')).toHaveText('Turn 2')
-  await expect(page.locator('.table > [role=status]')).toHaveText(/^Turn 2\. ./)
+  await atTurn(page, 2)
+  await expect(page.locator('.table > [role=status]')).toHaveText(/^Turn 2, \S+\. ./)
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Play')
   await page.keyboard.press('Space')

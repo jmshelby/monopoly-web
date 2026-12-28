@@ -35,8 +35,9 @@
   [{:keys [players]}]
   (into {}
         (for [[seat {:keys [properties]}] (map-indexed vector players)
-              [property {:keys [house-count]}] properties]
-          [property {:player seat :houses house-count}])))
+              [property {:keys [house-count status]}] properties]
+          [property (cond-> {:player seat :houses house-count}
+                      (= :mortgaged status) (assoc :mortgaged true))])))
 
 (defn- owners
   "Who owns what in a frame of a recording."
@@ -48,9 +49,39 @@
   [{:keys [players]}]
   (set (keep-indexed (fn [seat {:keys [status]}] (when (= :bankrupt status) seat)) players)))
 
+(defn- jailed-in-engine
+  "The seats that are in jail and not only visiting, from the engine's state."
+  [{:keys [players]}]
+  (set (keep-indexed (fn [seat {:keys [status jail-spell]}] (when (and jail-spell (= :playing status)) seat)) players)))
+
+(defn- acts-in-engine
+  "Which seat did something in a step of the engine, and whether that was a
+  roll of the dice. Nil if nothing happened."
+  [before after]
+  (let [new (drop (count (:transactions before)) (:transactions after))]
+    (when (seq new)
+      {:tx     (count (:transactions after))
+       :player (.indexOf (map :id (:players before)) (get-in before [:current-turn :player]))
+       :roll?  (boolean (some #(= :roll (:type %)) new))})))
+
+(defn- rent-in-engine
+  "The rent that bankrupted a player in a step of the engine, as [bankrupt
+  owner square amount], if they got there with their own roll."
+  [before after]
+  (let [new                    (drop (count (:transactions before)) (:transactions after))
+        one                    (fn [type] (first (filter #(= type (:type %)) new)))
+        {:keys [player to]}    (one :bankruptcy)
+        {:keys [after-cell]}   (one :move)]
+    (when (and player (not= :bank to) after-cell (not (one :card-draw)))
+      (let [[owner amount] (util/rent-owed? (-> before
+                                                (assoc-in [:players (.indexOf (map :id (:players before)) player) :cell-residency] after-cell)
+                                                (assoc-in [:current-turn :dice-rolls] [(:roll (one :roll))])))]
+        [player owner after-cell amount]))))
+
 (defn- record-with-steps
-  "A recording, plus how the engine left the players, who owned what and who
-  was out after each number of transactions, and every change of who owns full groups:
+  "A recording, plus how the engine left the players, who owned what, who was
+  out and who was in jail after each number of transactions, who did something in each
+  step, the rents that bankrupted someone, and every change of who owns full groups:
   [transactions before the step, transactions after it, newly full groups]."
   [seed]
   (let [advance core/advance-board
@@ -58,6 +89,9 @@
         full    (atom #{})
         owned   (atom {})
         out     (atom {})
+        jailed  (atom {})
+        acts    (atom [])
+        rents   (atom [])
         end     (atom nil)]
     (with-redefs [core/advance-board
                   (fn [before]
@@ -70,12 +104,18 @@
                           (reset! full now-full)))
                       (swap! owned assoc (count (:transactions after)) (owned-in-engine after))
                       (swap! out assoc (count (:transactions after)) (bankrupt-in-engine after))
+                      (swap! jailed assoc (count (:transactions after)) (jailed-in-engine after))
+                      (some->> (acts-in-engine before after) (swap! acts conj))
+                      (some->> (rent-in-engine before after) (swap! rents conj))
                       (reset! end (mapv #(select-keys % [:status :cash]) (:players after)))
                       after))]
       {:recording (rec/record ps seed)
        :steps     @steps
        :owned     @owned
        :out       @out
+       :jailed    @jailed
+       :acts      @acts
+       :rents     @rents
        :end       @end})))
 
 (def games
@@ -141,6 +181,45 @@
       (is (= (set (keep-indexed (fn [seat {:keys [id]}] (when (not= id (:winner outcome)) seat)) ps))
              (last outs))))))
 
+(deftest every-frame-says-who-is-in-jail
+  (doseq [{:keys [recording jailed]} @games
+          {:keys [tx jail]}          (:frames recording)]
+    (is (= (jailed tx) jail)))
+  (is (some (fn [{:keys [cells jail out]}]
+              (some #(and (= 10 (cells %)) (not (jail %)) (not (out %))) (range 4)))
+            (mapcat (comp :frames :recording) @games))
+      "someone who's only visiting"))
+
+(deftest a-turn-belongs-to-the-player-who-has-it
+  (doseq [{:keys [recording acts]} @games
+          :let [frames (:frames recording)
+                turns  (group-by #(rec/frame-at-tx frames (:tx %)) acts)]]
+    (is (= (count frames) (count turns)))
+    (doseq [[index {:keys [player]}] (map-indexed vector frames)
+            :let [acts (turns index)]]
+      (is (= #{player} (set (map :player acts))) "nobody else does anything in it")
+      (is (<= (count (filter :roll? acts)) 1) "after a double, the next roll is another turn")
+      (testing "it goes on until the next roll, so what a player does before that is still part of it"
+        (when (and (pos? index) (= player (:player (nth frames (dec index)))))
+          (is (:roll? (first acts))))))))
+
+(deftest the-most-important-thing-in-a-turn
+  (let [{:keys [log frames]} (winning-game)
+        headlines            (map #(nth log (:headline %)) frames)]
+    (is (= (range (count frames)) (map :frame headlines)))
+    (doseq [[frame entries] (group-by :frame log)
+            :let [{:keys [moment text]} (nth headlines frame)
+                  moments (set (keep :moment entries))
+                  any?    (fn [pattern] (some #(re-find pattern (:text %)) entries))]]
+      (is (= (some moments [:bankruptcy :monopoly :rent]) moment))
+      (when-not moment
+        (cond
+          (any? #" builds ")        (is (str/includes? text " builds "))
+          (any? #" (buys|wins) ")   (is (re-find #" (buys|wins) " text))
+          (any? #" accepts ")       (is (str/includes? text " accepts "))
+          (any? #" rent to ")       (is (str/includes? text " rent to "))
+          :else                     (is (not (re-find #" (offers|declines) " text))))))))
+
 (deftest nobody-stays-on-go-to-jail
   (is (not-any? #{30} (mapcat :cells (mapcat (comp :frames :recording) @games)))))
 
@@ -153,7 +232,7 @@
     (testing "moves"
       (is (= (for [[n {:keys [type after-cell]}] numbered :when (= :move type)] [n after-cell])
              (:moves r))))
-    (testing "one frame for each roll"
+    (testing "one frame for each roll, as nobody in this game goes bankrupt over bail"
       (is (= (count (filter #(= :roll (:type (second %))) numbered))
              (count (:frames r)))))
     (testing "the last frame is how the game ended"
@@ -178,6 +257,22 @@
     (is (seq since))
     (is (every? #(= [0 0] [((:cash %) seat) ((:worth %) seat)]) since))
     (is (not-any? #(= seat (:player %)) (mapcat (comp vals (partial owners recording)) since)))))
+
+(deftest bankruptcies-have-a-reason
+  (let [text-of (fn [recording name]
+                  (first (filter #(str/starts-with? % name)
+                                 (keep #(when (= :bankruptcy (:moment %)) (:text %)) (:log recording)))))
+        name-of (fn [seat] (:name (nth ps (.indexOf ["A" "B" "C" "D"] seat))))]
+    (is (< 20 (count (mapcat :rents @games))))
+    (doseq [{:keys [recording rents]} @games]
+      (doseq [[bankrupt owner square amount] rents]
+        (is (str/starts-with? (text-of recording (name-of bankrupt))
+                              (str (name-of bankrupt) " lands on " (labels/square-label square)
+                                   ", can't pay " (labels/money amount) " rent to " (name-of owner)
+                                   " and goes bankrupt"))))
+      (doseq [{:keys [moment text]} (:log recording)
+              :when (= :bankruptcy moment)]
+        (is (re-find #"(can't|unable to) pay (the )?\$" text))))))
 
 (deftest log-lines-up-with-the-board
   (let [{:keys [log frames]} (winning-game)]
@@ -256,8 +351,8 @@
   (with-redefs [strategies/decide-fn (fn [& _] (fn [& _] (throw (js/Error. "boom"))))]
     (let [r (rec/record ps won)]
       (is (= {:status :error :winner nil :message "boom"} (:outcome r)))
-      (is (= [{:tx 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500]
-               :out #{} :owners 0}]
+      (is (= [{:tx 0 :player 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500]
+               :out #{} :jail #{} :owners 0 :headline nil}]
              (:frames r)))
       (is (= [{}] (:boards r)))
       (is (= "1" (get (rows r "The game") "Turns")))
@@ -275,22 +370,20 @@
                   core/advance-board (constantly last-step)]
       (is (= {:status :won :winner winner :message nil} (:outcome (rec/record ps won)))))))
 
-(deftest a-game-that-ends-without-a-roll-has-a-last-frame
+(deftest a-game-that-stops-in-the-middle-of-a-turn
   (let [limit 34
-        end   (engine-game limit)
-        rolls (count (filter #(= :roll (:type %)) (:transactions end)))]
+        end   (engine-game limit)]
     (is (= :purchase-house (:type (peek (:transactions end)))) "a limit that stops the game while a player builds")
     (with-redefs [play/max-steps limit]
-      (let [{:keys [frames] :as r} (rec/record ps won)
-            [at-roll at-end]       (take-last 2 frames)
-            houses                 #(reduce + (map :houses (vals (owners r %))))]
-        (is (= (inc rolls) (count frames)))
+      (let [{:keys [frames log] :as r} (rec/record ps won)
+            at-end                     (peek frames)]
+        (is (= (count (filter #(= :roll (:type %)) (:transactions end))) (count frames)))
         (is (= (count (:transactions end)) (:tx at-end)))
         (is (= (map :cash (:players end)) (:cash at-end)))
         (is (= (owned-in-engine end) (owners r at-end)))
-        (is (< (houses at-roll) (houses at-end)))
-        (testing "which counts as a turn, as it does on screen"
-          (is (= (str (count frames)) (get (rows r "The game") "Turns"))))))))
+        (is (str/includes? (:text (peek log)) " builds "))
+        (is (= (dec (count frames)) (:frame (peek log))))
+        (is (= (str (count frames)) (get (rows r "The game") "Turns")))))))
 
 (deftest reports-every-turn-while-recording
   (let [turns (atom 0)]

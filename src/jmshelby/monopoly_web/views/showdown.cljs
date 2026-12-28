@@ -25,12 +25,7 @@
 (defn- button
   "A button that changes what the screen shows."
   [attributes event label]
-  [:button (assoc attributes
-                  :type     "button"
-                  :on-click (fn []
-                              (re-frame/dispatch event)
-                              (re-frame/dispatch [::events/focus "showdown-title"])))
-   label])
+  [parts/button attributes event "showdown-title" label])
 
 ;; ======= Setup ===============================
 

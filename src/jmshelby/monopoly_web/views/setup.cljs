@@ -8,7 +8,7 @@
    [jmshelby.monopoly-web.strategies :as strategies]
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.table :as table]
-   [jmshelby.monopoly-web.views.parts :as parts]))
+   [jmshelby.monopoly-web.views.parts :as parts :refer [change-and-focus!]]))
 
 (defn- typed-value [event]
   (.. event -target -value))
@@ -71,13 +71,6 @@
 
 (defn- element-id [part player]
   (str part "-" (:id player)))
-
-(defn- change-and-focus!
-  "For a button that can go away when it's pressed: moves the keyboard to the
-  first of the elements that's there afterwards."
-  [event & element-ids]
-  (re-frame/dispatch event)
-  (re-frame/dispatch (into [::events/focus] element-ids)))
 
 (defn- move-buttons [{:keys [id name] :as player} first? last?]
   (let [button (fn [part delta label arrow disabled? other-part]

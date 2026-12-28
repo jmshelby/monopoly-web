@@ -28,6 +28,7 @@
    :watch {:status    :idle ; or :loading, :ready, :failed
            :players   []    ; the ones in this game, whatever the table is now
            :message   nil
+           :reload?   false ; whether only loading the page again helps after a failure
            :data      nil   ; the recording
            :frame     0
            :playing?  false

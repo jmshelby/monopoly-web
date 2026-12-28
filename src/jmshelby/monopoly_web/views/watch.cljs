@@ -14,19 +14,8 @@
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.views.board :as board]
    [jmshelby.monopoly-web.views.chart :as chart]
-   [jmshelby.monopoly-web.views.parts :as parts]
+   [jmshelby.monopoly-web.views.parts :as parts :refer [button]]
    [jmshelby.monopoly-web.views.setup :as setup]))
-
-(defn- button
-  "A button that moves the keyboard to another element, because pressing it
-  changes the screen."
-  [attributes event focus label]
-  [:button (assoc attributes
-                  :type     "button"
-                  :on-click (fn []
-                              (re-frame/dispatch event)
-                              (re-frame/dispatch [::events/focus focus])))
-   label])
 
 (defn- change-players []
   [button {:class "quiet"} [::events/change-watched-players] "watch-title" "Change players"])
@@ -41,20 +30,16 @@
       :won   (let [seat (.indexOf (mapv :id players) winner)]
                (str (:name (nth players seat)) " wins with a net worth of "
                     (money (nth (:worth (peek frames)) seat)) "!"))
-      :limit "This game reached the turn limit without a winner."
+      :limit "Nobody won. The game went on too long, so it was stopped."
       :error (cond
                (= recording/everyone-bankrupt message) "Everyone went bankrupt, so nobody wins."
                (str/blank? message)                    "This game stopped because of an error."
                :else (str "This game stopped because of an error: " message)))))
 
 (defn- happening
-  "The log's text for the turn that's showing: the last big moment, or else
-  the last thing that happened."
-  [{:keys [log]} frame]
-  (let [entries (->> (subvec log 0 (recording/entries-by log frame))
-                     rseq
-                     (take-while #(= frame (:frame %))))]
-    (:text (or (first (filter :moment entries)) (first entries)))))
+  "The most important thing in a turn."
+  [{:keys [log frames]} frame]
+  (:text (nth log (:headline (nth frames frame)))))
 
 ;; ======= The board ===========================
 
@@ -131,7 +116,10 @@
     :turn    (inc frame)
     :heat    (when heat? (recording/landings (:moves data) (:tx now)))}
    ;; The board's description and the text for screen readers say these too
-   [:p.turn {:aria-hidden true} "Turn " (inc frame)]
+   [:p.turn {:aria-hidden true}
+    "Turn " (inc frame)
+    (let [{:keys [name color]} (nth players (:player now))]
+      [:small [parts/seat-dot color] name])]
    [:p.say {:aria-hidden true
             :class       [(when heat? "short") (when (< 80 (count said)) "long") (when last? "end")]}
     said]])
@@ -320,7 +308,7 @@
       ;; Every turn, unless it's playing. That would be too much to listen to.
       [:p.unseen {:role "status"}
        (when (and data (not playing?))
-         (str "Turn " (inc frame) ". " said))]]
+         (str "Turn " (inc frame) ", " (:name (nth players (:player now))) ". " said))]]
      [:div.col
       [:div.panel
        [:h2 "Net worth"]
@@ -341,16 +329,39 @@
     [button {:class "go" :disabled (not @(re-frame/subscribe [::subs/can-run?]))}
      [::events/watch-game] "watch-title" "Watch the game"]]])
 
-(defn- failed-screen [message]
+(defn- failed-screen [{:keys [message reload?]}]
   [:<>
    [:p.warn {:role "status"} message]
    [:div.row
-    [button {:class "go"} [::events/watch-another-game] "watch-title" "Try again"]
+    (if reload?
+      [button {:class "go"} [::events/reload-page] "watch-title" "Reload the page"]
+      [button {:class "go"} [::events/watch-another-game] "watch-title" "Try again"])
     [change-players]]])
 
+(defn- guarded
+  "The screen. Its rows of buttons ignore presses for half a second after they
+  change. Then the second press of two, or one just as the game ends, can't hit
+  a button that wasn't there yet, and lose the game. buttons is any value that
+  changes along with them."
+  [_ & _]
+  (let [changed   (atom ##-Inf)
+        too-soon? (fn [^js event]
+                    (and (< (- (js/performance.now) @changed) 500)
+                         (.. event -target (closest ".row, .act"))))]
+    (r/create-class
+     {:display-name "guarded"
+      :component-did-update
+      (fn [this [_ before]]
+        (when (not= before (second (r/argv this)))
+          (reset! changed (js/performance.now))))
+      :reagent-render
+      (fn [_ & content]
+        (into [:div.wrap.col {:on-click-capture #(when (too-soon? %) (.stopPropagation %))}]
+              content))})))
+
 (defn watch []
-  (let [{:keys [status players message] :as watch} @(re-frame/subscribe [::subs/watch])]
-    [:div.wrap.col
+  (let [{:keys [status players data frame] :as watch} @(re-frame/subscribe [::subs/watch])]
+    [guarded [status (= (inc frame) (count (:frames data)))]
      ;; One element for all of them, so the keyboard can stay on it
      [:h1#watch-title {:tab-index -1
                        :aria-live "polite"
@@ -362,7 +373,7 @@
         :failed  "There’s no game to watch")]
      (case status
        :idle   [setup-screen]
-       :failed [failed-screen message]
+       :failed [failed-screen watch]
        [game-screen watch])]))
 
 (defmethod routes/panels :watch [_] [watch])

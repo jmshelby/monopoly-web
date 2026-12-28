@@ -31,7 +31,9 @@
 
 (deftest group-labels
   (is (= "light blue" (l/group-label :light-blue)))
-  (is (= "red" (l/group-label :red))))
+  (is (= "red" (l/group-label :red)))
+  ;; It's pink on the board. The engine calls it purple
+  (is (= "pink" (l/group-label :purple))))
 
 (deftest amounts-and-lists
   (is (= ["$0" "$950" "$1,100"] (map l/money [0 950 1100])))

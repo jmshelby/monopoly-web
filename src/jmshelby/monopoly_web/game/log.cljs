@@ -89,16 +89,23 @@
 ;; for hotels, and the log shows only the first.
 ;; https://github.com/jmshelby/monopoly/issues/46
 
+;; Workaround for a core issue: when a card has a player pay or collect from all
+;; the others, only the bank pays or collects. The text says so, or it wouldn't
+;; fit the card's.
+;; https://github.com/jmshelby/monopoly/issues/62
+
 (defn- card-payment-text [txs]
-  (let [{:keys [from to]} (first txs)
-        amount    (reduce + (map :amount txs))
-        repairing (keep #({:house/count "houses" :hotel/count "hotels"}
-                          (get-in % [:card :card.cash/multiplier]))
-                        txs)]
+  (let [{:keys [from to card]} (first txs)
+        amount       (reduce + (map :amount txs))
+        repairing    (keep #({:house/count "houses" :hotel/count "hotels"}
+                             (get-in % [:card :card.cash/multiplier]))
+                           txs)
+        for-everyone (when (= :player/count (:card.cash/multiplier card))
+                       ", which settles it for everyone")]
     (cond
-      (= :bank from) (str to " collects " (money amount) " from the bank")
+      (= :bank from) (str to " collects " (money amount) " from the bank" for-everyone)
       (zero? amount) (str from " has no " (str/join " or " repairing) " to pay for")
-      :else          (str from " pays " (money amount) " to the bank"))))
+      :else          (str from " pays " (money amount) " to the bank" for-everyone))))
 
 ;; Workaround for a core issue: when the houses on a repair card bankrupt a
 ;; player, the engine still records their payment for the hotels, of $0.
@@ -252,21 +259,45 @@
     (when (= [:roll :roll :incarceration] last-three)
       (str (money (some :bail (:cells defs/board))) " bail after a third roll in jail without a double"))))
 
+(defn- unpaid-text
+  "What a player did just before they went bankrupt, and what they couldn't
+  pay, or nil if that isn't known. earlier is the latest transaction first."
+  [{:keys [player to owed]} [{:keys [type reason]} :as earlier]]
+  (when owed
+    (let [square (labels/square-label (:after-cell (first (filter #(and (= :move (:type %)) (= player (:player %)))
+                                                                  earlier))))]
+      (cond
+        (not= :bank to)
+        (str " lands on " square ", can't pay " (money owed) " rent to " to)
+
+        (or (= :card-draw type) (= :card reason))
+        (str " draws a card, can't pay the " (money owed) " it costs")
+
+        ;; Someone can collect money at Go on their way to a tax
+        (or (= :move type) (= :allowance reason))
+        (str " lands on " square ", can't pay " (money owed) " tax")))))
+
 (defn- bankruptcy-text
+  "owed in the transaction is what the player couldn't pay. The engine doesn't
+  record that, so it's there only if a recording added it."
   [{:keys [player to cash cash-from-assets properties] :or {cash-from-assets 0} :as tx} completed earlier]
-  (let [cash   (+ cash cash-from-assets)
-        gets   (cond-> []
-                 (pos? cash)      (conj (money cash))
-                 (seq properties) (conj (counted (count properties) "property" "properties")))
-        unpaid (when (= :bank to)
-                 (or (unpaid-mortgage-text tx earlier) (unpaid-bail-text tx earlier)))]
-    (str player " goes bankrupt to "
-         (cond
-           unpaid                   (str "the bank, unable to pay " unpaid)
-           (= :bank to)             "the bank"
-           (contains? completed to) (str to ", who completes " (groups-text (completed to)))
-           (seq gets)               (str to ", who gets " (join-names gets))
-           :else                    to))))
+  (let [cash      (+ cash cash-from-assets)
+        gets      (cond-> []
+                    (pos? cash)      (conj (money cash))
+                    (seq properties) (conj (counted (count properties) "property" "properties")))
+        to-owner  (cond
+                    (= :bank to)             nil
+                    (contains? completed to) (str " completes " (groups-text (completed to)))
+                    (seq gets)               (str " gets " (join-names gets)))
+        to-bank   (when (= :bank to)
+                    (or (unpaid-mortgage-text tx earlier) (unpaid-bail-text tx earlier)))
+        unpaid    (when-not to-bank
+                    (unpaid-text tx earlier))]
+    (cond
+      unpaid       (str player unpaid " and goes bankrupt" (when to-owner (str ". " to to-owner)))
+      to-bank      (str player " goes bankrupt to the bank, unable to pay " to-bank)
+      (= :bank to) (str player " goes bankrupt to the bank")
+      :else        (str player " goes bankrupt to " to (when to-owner (str ", who" to-owner))))))
 
 ;; ======= Every entry =========================
 
@@ -315,6 +346,23 @@
     (= :bankruptcy type)                        :bankruptcy
     (seq completed)                             :monopoly
     (and (= :rent reason) (<= big-rent amount)) :rent))
+
+(defn importance
+  "A higher number for an entry that says more about its turn. tx is the last
+  transaction it covers."
+  [{:keys [moment]} {:keys [type status reason]}]
+  (case (or moment type)
+    :bankruptcy                                                           9
+    :monopoly                                                             8
+    :rent                                                                 7
+    :purchase-house                                                       6
+    (:purchase :auction-completed)                                        5
+    :trade                                                                (if (= :accept status) 5 0)
+    :payment                                                              (if (#{:rent :tax} reason) 4 0)
+    :card-draw                                                            3
+    (:auction-passed :sell-house :mortgage-property :unmortgage-property) 2
+    :move                                                                 1 ; the end of a roll
+    0))
 
 (defn entries
   "The log of a game, from its final state. players are in playing order.
