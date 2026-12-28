@@ -37,6 +37,7 @@
   (doseq [action [:fly "roll" :jail/bail :buy]]
     (is (= "Right now :action can be :done, :roll or :trade-proposal."
            (hint :take-turn turn {:action action}))))
+  (is (= "Right now :action can be :roll." (hint :take-turn {:actions-available #{:roll}} {:action :fly})))
   (is (= "Right now :action can be :accept or :decline." (hint :trade-proposal {} {:action :yes})))
   (is (= "Right now :action can be :bid or :decline." (hint :auction-bid {:required-bid 10} {:action :pass})))
   (is (= "Right now :action can be :mortgage-property or :sell-house." (hint :raise-funds {:amount 9} {:action :none}))))
@@ -88,6 +89,7 @@
   (doseq [[asking offering] [[{:properties #{:oriental-ave}} {:cash 100}]
                              [{:cash 50} {:properties [:boardwalk] :cards #{}}]
                              [nil {:cash 1500}]
+                             [{:cash 0} {:cash 0}]
                              [{:cash 10.5} {}]]]
     (is (nil? (hint :take-turn turn (offer "B" asking offering)))))
   (is (= "It needs a :trade/to-player." (hint :take-turn turn {:action :trade-proposal})))
@@ -95,7 +97,7 @@
     (is (= "There's no player with that :trade/to-player." (hint :take-turn turn (offer nobody {} {:cash 1})))))
   (testing "a bankrupt player can still own something, so the engine allows it"
     (is (nil? (hint :take-turn turn (offer "C" {} {:cash 1})))))
-  (doseq [side [{:cash 1501} {:cash ##NaN} {:cash "100"} {:cash :all} {:money 5} {:cards #{:luck}}
+  (doseq [side [{:cash 1501} {:cash -1} {:cash -0.5 :properties #{}} {:cash ##NaN} {:cash "100"} {:cash :all} {:money 5} {:cards #{:luck}}
                 {:properties #{:nowhere}} {:properties :oriental-ave} 5 '(:cash 5)]]
     (is (= "The other player can't trade what's in :trade/asking." (hint :take-turn turn (offer "B" side {}))))
     (is (= "You can't trade what's in :trade/offering." (hint :take-turn turn (offer "B" {} side)))))

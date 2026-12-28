@@ -6,7 +6,8 @@
    [jmshelby.monopoly.util :as util]))
 
 ;; Workaround for a core issue: the engine rarely says what's wrong with a bad decision,
-;; and it carries some of them out, such as a bid that isn't a number.
+;; and it carries some of them out, such as a bid that isn't a number or a trade of
+;; negative cash.
 
 (defn- works? [f & args]
   (try
@@ -20,7 +21,9 @@
 
     (not (contains? allowed action))
     (let [options (sort allowed)]
-      (str "Right now :action can be " (str/join ", " (butlast options)) " or " (last options) "."))))
+      (str "Right now :action can be "
+           (when (next options) (str (str/join ", " (butlast options)) " or "))
+           (last options) "."))))
 
 (defn- property-problem [game-state player {:keys [action property-name]}]
   ;; Tried out, because :actions-available doesn't say which properties are
@@ -36,8 +39,10 @@
       (not allowed?)       (str "You can't " verb " that property right now."))))
 
 (defn- can-trade? [player resources]
-  (and (or (nil? (:cash resources)) (js/Number.isFinite (:cash resources)))
-       (works? trade/validate-side player resources)))
+  (let [cash (:cash resources)]
+    (and (or (nil? cash)
+             (and (js/Number.isFinite cash) (<= 0 cash)))
+         (works? trade/validate-side player resources))))
 
 (defn- trade-problem [game-state player {:trade/keys [to-player asking offering]}]
   (let [other (util/player-by-id game-state to-player)]
