@@ -8,6 +8,9 @@
 ;; Workaround for a core issue: the engine rarely says what's wrong with a bad decision,
 ;; and it carries some of them out, such as a bid that isn't a number or a trade of
 ;; negative cash.
+;; https://github.com/jmshelby/monopoly/issues/51
+;; https://github.com/jmshelby/monopoly/issues/52
+;; https://github.com/jmshelby/monopoly/issues/53
 
 (defn- works? [f & args]
   (try
