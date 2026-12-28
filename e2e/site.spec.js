@@ -84,13 +84,15 @@ test('the board on home says who is who', async ({page}) => {
 })
 
 test('home leads to a single game and to the Lab', async ({page}) => {
-  // Watch a game goes last, as it starts one. Safari logs an error if the page is left while that loads.
+  // Going back and not loading the page again, as Safari logs an error if a page is left while it's loading
+  await page.goto('/')
   for (const [name, address] of [['Watch one game', '/watch'],
                                  ['Open the Player Lab', '/lab'],
                                  ['Watch a game', '/watch']]) {
-    await page.goto('/')
     await page.getByRole('link', {name}).click()
     await expect(page).toHaveURL(address)
+    await page.goBack()
+    await expect(page).toHaveURL('/')
   }
 })
 
@@ -1490,10 +1492,16 @@ const editor = page => page.getByRole('textbox', {name: 'Player code'})
 const gamesBox = page => page.getByLabel('Games', {exact: true})
 const labTitle = page => page.locator('#lab-title')
 
+// The editor takes Safari on a touch screen for an iPhone, whatever it runs on
+const pressWithCommand = (page, key) => {
+  const safari = page.context().browser().browserType().name() === 'webkit'
+  return page.keyboard.press(`${safari ? 'Meta' : 'ControlOrMeta'}+${key}`)
+}
+
 // Like a paste, which the editor takes as it is
 const setCode = async (page, code) => {
   await editor(page).focus()
-  await page.keyboard.press('ControlOrMeta+a')
+  await pressWithCommand(page, 'a')
   await editor(page).evaluate((element, code) => {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', code)
@@ -1511,8 +1519,8 @@ test('the starter player runs in the Lab', async ({page, isMobile}) => {
   await expect(gamesBox(page)).toHaveValue('100')
   await expect(page.getByText("Your code starts fresh every 50 games, so it can't remember anything for longer than that.")).toBeVisible()
   await runLab(page, 5)
-  await expect(button(page, 'Run')).toBeEnabled({timeout: 60000})
-  await expect(page.getByRole('heading', {name: /^Your player won \d+% of the games$/})).toBeVisible()
+  await expect(page.getByRole('heading', {name: /^Your player won \d+% of the games$/})).toBeVisible({timeout: 60000})
+  await expect(button(page, 'Run')).toBeEnabled()
   await expect(page.locator('.side dl').first()).toHaveText(/^Wins\d of 5 \(\d+%\)An even share\d+%Compared with that\d\.\d\dx$/)
   await expect(page.getByText(/an even share$|a bit better$|but not better$/).first()).toBeVisible()
   await expect(bars(page)).toHaveCount(4)
@@ -1587,7 +1595,7 @@ test('the Lab has tabs on a phone, and the editor survives them', async ({page, 
   test.skip(!isMobile, 'Wide screens show everything at once')
   await page.goto('/lab')
   await editor(page).focus()
-  await page.keyboard.press('ControlOrMeta+a')
+  await pressWithCommand(page, 'a')
   await page.keyboard.type('one')
   await openTab(page, 'Opponents')
   await expect(editor(page)).not.toBeVisible()
@@ -1597,7 +1605,7 @@ test('the Lab has tabs on a phone, and the editor survives them', async ({page, 
   await openTab(page, 'Code')
   await expect(editor(page)).toHaveText('one')
   await editor(page).focus()
-  await page.keyboard.press('ControlOrMeta+z')
+  await pressWithCommand(page, 'z')
   await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
   await runLab(page, 1)
   await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'true')
