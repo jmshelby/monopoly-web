@@ -162,15 +162,17 @@
 
 (defn- play-through
   "Plays a game as core/rand-game-end-state does, keeping a frame for each
-  roll of the dice, and one for the end."
-  [players]
+  roll of the dice, and one for the end. Calls on-turn after each roll."
+  [players on-turn]
   (loop [before     (core/init-game-state (mapv #(play/spec % nil) players))
          steps      0
          frames     []
          monopolies []]
     (let [{:keys [state error]} (advance before)
-          frames     (cond-> frames (rolled? before state) (conj (frame state)))
+          turn?      (rolled? before state)
+          frames     (cond-> frames turn? (conj (frame state)))
           monopolies (into monopolies (new-monopolies before state players))]
+      (when turn? (on-turn))
       (if (or error (= :complete (:status state)) (>= steps play/max-steps))
         {:state      state
          :error      error
@@ -201,21 +203,23 @@
 
 (defn record
   "Plays one game and records it. players are in playing order. The same
-  seed plays the same game."
-  [players seed]
-  (let [seed (rng/normalize seed)]
-    (binding [rng/*rng* (rng/make seed)]
-      (let [{:keys [state frames monopolies] :as game} (play-through players)
-            outcome (outcome game players)]
-        (with-boards
-          {:seed    seed
-           :players (vec players)
-           :frames  frames
-           :moves   (into []
-                          (keep-indexed (fn [i {:keys [type after-cell]}]
-                                          (when (= :move type) [(inc i) after-cell])))
-                          (:transactions state))
-           :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
-                          (log/entries state players monopolies))
-           :numbers (numbers state frames players (:winner outcome))
-           :outcome outcome})))))
+  seed plays the same game. on-turn is called with nothing after each turn,
+  as a long game can take a while."
+  ([players seed] (record players seed (constantly nil)))
+  ([players seed on-turn]
+   (let [seed (rng/normalize seed)]
+     (binding [rng/*rng* (rng/make seed)]
+       (let [{:keys [state frames monopolies] :as game} (play-through players on-turn)
+             outcome (outcome game players)]
+         (with-boards
+           {:seed    seed
+            :players (vec players)
+            :frames  frames
+            :moves   (into []
+                           (keep-indexed (fn [i {:keys [type after-cell]}]
+                                           (when (= :move type) [(inc i) after-cell])))
+                           (:transactions state))
+            :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
+                           (log/entries state players monopolies))
+            :numbers (numbers state frames players (:winner outcome))
+            :outcome outcome}))))))

@@ -268,6 +268,14 @@
         (testing "which counts as a turn, as it does on screen"
           (is (= (str (count frames)) (get (rows r "The game") "Turns"))))))))
 
+(deftest reports-every-turn-while-recording
+  (let [turns (atom 0)]
+    (with-redefs [play/max-steps 60]
+      (is (= (rec/record ps won)
+             (rec/record ps won #(swap! turns inc)))))
+    (is (= (count (filter #(= :roll (:type %)) (:transactions (engine-game 60))))
+           @turns))))
+
 (deftest numbers-cover-the-whole-game
   (let [r            (winning-game)
         txs          (:transactions @winning-game-in-engine)
