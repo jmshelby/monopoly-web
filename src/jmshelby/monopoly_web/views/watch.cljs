@@ -322,12 +322,16 @@
         [:div.row [change-players]])]]))
 
 (defn- setup-screen []
-  [:<>
-   [:p.dim "The top player goes first. Use the arrows to change the order."]
-   [setup/player-cards {:ordered? true}]
-   [:div.act
-    [button {:class "go" :disabled (not @(re-frame/subscribe [::subs/can-run?]))}
-     [::events/watch-game] "watch-title" "Watch the game"]]])
+  (let [can-run? @(re-frame/subscribe [::subs/can-run?])]
+    [:<>
+     [:p.dim "The top player goes first. Use the arrows to change the order."]
+     [setup/player-cards {:ordered? true}]
+     [:div.act
+      [button {:class            "go"
+               :disabled         (not can-run?)
+               :aria-describedby (when-not can-run? "names-to-fix")}
+       [::events/watch-game] "watch-title" "Watch the game"]
+      [setup/names-to-fix]]]))
 
 (defn- failed-screen [{:keys [message reload?]}]
   [:<>

@@ -274,8 +274,8 @@
  (fn [db [_ games]]
    (assoc-in db [:showdown :games] games)))
 
-(defn- start-showdown [db players]
-  (assoc-in (start-games db :showdown players (get-in db [:showdown :games]) nil)
+(defn- start-showdown [db players games]
+  (assoc-in (start-games db :showdown players games nil)
             [:db :showdown :setting-up?] false))
 
 (re-frame/reg-event-fx
@@ -284,13 +284,14 @@
    ;; The box of the last name may not have been left
    (let [{:keys [db] :as effects} (change-table db (:table db))]
      (if (empty? (:name-drafts db))
-       (merge effects (start-showdown db (:table db)))
+       (merge effects (start-showdown db (:table db) (get-in db [:showdown :games])))
        effects))))
 
 (re-frame/reg-event-fx
  ::repeat-showdown
  (fn [{:keys [db]} _]
-   (start-showdown db (get-in db [:showdown :players]))))
+   (let [{:keys [players total]} (:showdown db)]
+     (start-showdown db players total))))
 
 (re-frame/reg-event-db
  ::change-players
@@ -405,6 +406,11 @@
  (fn [{:keys [db]} [_ code]]
    {:db            (assoc-in db [:lab :code] code)
     :storage/write [code-key code]}))
+
+(re-frame/reg-event-db
+ ::code-changed-elsewhere
+ (fn [db [_ code]]
+   (cond-> db (string? code) (assoc-in [:lab :code] code))))
 
 (re-frame/reg-event-db
  ::set-lab-games

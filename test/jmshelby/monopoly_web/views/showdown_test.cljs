@@ -227,4 +227,8 @@
       (is (= "No games were finished" (title html)))
       (is (str/includes? html "Couldn&#x27;t load the games."))
       (is (= ["Run it again" "Change players"] (buttons html)))
-      (is (not (re-find #"class=\"win|class=\"figs|<details" html))))))
+      (is (not (re-find #"class=\"win|class=\"figs|<details" html)))))
+  (testing "by an update of the site"
+    (run)
+    (dispatch [::events/run-ended (get-in @app-db [:run :id]) {:status :failed :message "Too old." :reload? true}])
+    (is (= ["Reload the page" "Change players"] (buttons (screen))))))

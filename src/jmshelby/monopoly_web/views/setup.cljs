@@ -1,5 +1,5 @@
 (ns jmshelby.monopoly-web.views.setup
-  "The cards for choosing who plays, shared by Showdown and Watch."
+  "The cards for choosing who plays, shared by the screens."
   (:require
    [clojure.string :as str]
    [re-frame.core :as re-frame]

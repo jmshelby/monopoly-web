@@ -61,7 +61,11 @@
     (testing "and again, from nothing"
       (dispatch ::events/repeat-showdown)
       (is (= {:status :running :results [] :stats nil}
-             (select-keys (showdown) [:status :results :stats]))))))
+             (select-keys (showdown) [:status :results :stats]))))
+    (testing "with as many games, whatever was chosen since"
+      (dispatch ::events/set-games 750)
+      (is (= 25 (count (:seeds (:job (asked-for :run/start (dispatch ::events/repeat-showdown)))))))
+      (is (= 25 (:total (showdown)))))))
 
 (deftest stale-results-are-ignored
   (dispatch ::events/start-showdown)

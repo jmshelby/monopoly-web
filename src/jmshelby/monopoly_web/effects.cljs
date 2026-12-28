@@ -65,6 +65,13 @@
  (fn [[key data]]
    (storage/write-edn! key data)))
 
+;; The Lab can be open in several tabs, which would overwrite each other's code
+(defonce ^:private follow-other-tabs
+  (js/window.addEventListener "storage"
+                              #(when (= events/code-key (.-key ^js %))
+                                 (re-frame/dispatch [::events/code-changed-elsewhere
+                                                     (storage/read-edn events/code-key)]))))
+
 (re-frame/reg-fx
  :page/reload
  (fn [_]

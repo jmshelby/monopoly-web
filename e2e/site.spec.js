@@ -1591,6 +1591,35 @@ test('code in the Lab is kept, until the visitor wants the starter player back',
   await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
 })
 
+test('code in the Lab is kept when a phone ends the page', async ({page}) => {
+  // The last a page hears then is that it's hidden
+  await page.addInitScript(() =>
+    window.addEventListener('pagehide', event => event.stopImmediatePropagation(), true))
+  await page.goto('/lab')
+  await setCode(page, ';; mine')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {value: 'hidden'})
+    document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))
+  })
+  await page.reload()
+  await expect(editor(page)).toHaveText(';; mine')
+})
+
+test('the Lab in another tab keeps up with the code', async ({page, context}) => {
+  await page.goto('/lab')
+  const other = await context.newPage()
+  await other.goto('/lab')
+  await setCode(page, ';; mine')
+  await expect(editor(other)).toHaveText(';; mine')
+  await editor(other).focus()
+  await pressWithCommand(other, 'a')
+  await other.keyboard.press('ArrowRight')
+  await other.keyboard.type(' too')
+  await expect(editor(page)).toHaveText(';; mine too')
+  await page.reload()
+  await expect(editor(page)).toHaveText(';; mine too')
+})
+
 test('the Lab has tabs on a phone, and the editor survives them', async ({page, isMobile}) => {
   test.skip(!isMobile, 'Wide screens show everything at once')
   await page.goto('/lab')

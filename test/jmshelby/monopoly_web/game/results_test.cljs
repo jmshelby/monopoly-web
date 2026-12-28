@@ -135,8 +135,8 @@
                   ["Ended without a bid" "1"]
                   ["Held because a player didn't buy" "4"]
                   ["Held because of a bankruptcy" "1"]
-                  ["Example: Boardwalk" "Leo paid $1,300"]
-                  ["Example: B&O Railroad" "Nina paid $90"]
+                  ["Example: Boardwalk" "Leo paid $1,300, against Maya and Omar"]
+                  ["Example: B&O Railroad" "Nina paid $90, against Omar"]
                   ["Example: Park Place" "Maya paid $10.50"]]}
           {:title "Building shortages"
            :note "The bank has only 32 houses and 12 hotels. It's a shortage when fewer than 5 houses, or no hotels, are left."

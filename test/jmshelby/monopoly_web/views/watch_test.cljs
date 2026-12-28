@@ -62,6 +62,12 @@
     (is (re-find #"<input[^>]*type=\"range\"[^>]*disabled=\"\"" html))
     (is (= ["Leo" "Maya" "Nina"] (all #"<span>(\w+)<small>" html)))))
 
+(deftest a-name-that-cant-be-used
+  (is (not (str/includes? (screen) "another name")))
+  (dispatch [::events/type-name (get-in @app-db [:table 0 :id]) ""])
+  (is (re-find #"<button[^>]*disabled=\"\"[^>]*>Watch the game" (screen)))
+  (is (str/includes? (screen) "Player 1 needs another name first.")))
+
 (deftest a-game-that-cant-be-shown
   (dispatch [::events/watch-game])
   (dispatch [::events/run-ended (get-in @app-db [:run :id]) {:status :failed :message "No connection."}])

@@ -66,6 +66,8 @@
   (when (= item @(re-frame/subscribe [::subs/running]))
     [:i.running [:span.unseen ", running"]]))
 
+(def big-run-warning "Big runs can take 10 minutes or more, and longer on a phone.")
+
 (defn change-and-focus!
   "For a button that can go away when it's pressed: moves the keyboard to the
   first of the elements that's there afterwards."

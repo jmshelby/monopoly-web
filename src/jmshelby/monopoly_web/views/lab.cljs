@@ -24,15 +24,26 @@
 (defn- open-editor!
   "Puts an editor with this code in an element. Changes are saved at most once
   a second. Returns functions: :save! for changes that haven't been yet,
-  :replace! for all of the code, and :close!."
+  :replace! for all of the code, :show! for code that may have been changed
+  elsewhere, and :close!."
   [element code]
   (let [timer      (atom nil)
         view       (atom nil)
+        saved      (atom code)
         save!      (fn []
                      (when @timer
                        (js/clearTimeout @timer)
                        (reset! timer nil)
-                       (re-frame/dispatch-sync [::events/set-code (str (.. ^js @view -state -doc))])))
+                       (reset! saved (str (.. ^js @view -state -doc)))
+                       (re-frame/dispatch-sync [::events/set-code @saved])))
+        ;; The last that's heard from a page in the background if a phone ends it
+        on-hidden  #(when (= "hidden" js/document.visibilityState) (save!))
+        replace!   (fn [code]
+                     (let [^js view @view]
+                       (.dispatch view #js {:changes   #js {:from 0 :to (.. view -state -doc -length) :insert code}
+                                            ;; Or the editor would indent it its own way
+                                            :userEvent "noformat"})
+                       (save!)))
         save-soon! (fn [^js update]
                      (when (and (.-docChanged update) (not @timer))
                        (reset! timer (js/setTimeout save! 1000))))
@@ -50,21 +61,19 @@
     (reset! view (EditorView. #js {:state  (.create EditorState #js {:doc code :extensions extensions})
                                    :parent element}))
     (js/window.addEventListener "pagehide" save!)
+    (js/document.addEventListener "visibilitychange" on-hidden)
     {:save!    save!
-     :replace! (fn [code]
-                 (let [^js view @view]
-                   (.dispatch view #js {:changes   #js {:from 0 :to (.. view -state -doc -length) :insert code}
-                                        ;; Or the editor would indent it its own way
-                                        :userEvent "noformat"})
-                   (save!)))
+     :replace! replace!
+     :show!    #(when (not= % @saved) (replace! %))
      :close!   (fn []
                  (save!)
                  (js/window.removeEventListener "pagehide" save!)
+                 (js/document.removeEventListener "visibilitychange" on-hidden)
                  (.destroy ^js @view))}))
 
 (defn- code-editor
-  "Starts with this code, and keeps its own from then on. What open-editor!
-  returns goes into the atom."
+  "Starts with this code, and keeps its own from then on, until the code is
+  changed in another tab. What open-editor! returns goes into the atom."
   [_ _]
   (r/create-class
    {:display-name "code-editor"
@@ -72,6 +81,10 @@
     (fn [this]
       (let [[_ code editor] (r/argv this)]
         (reset! editor (open-editor! (rdom/dom-node this) code))))
+    :component-did-update
+    (fn [this _]
+      (let [[_ code editor] (r/argv this)]
+        ((:show! @editor) code)))
     :component-will-unmount
     (fn [this]
       (let [[_ _ editor] (r/argv this)]
@@ -157,7 +170,7 @@
         problem  (or (when-not amount "Enter a number from 1 to 750")
                      (setup/which-names-to-fix "Opponent" opponents @(re-frame/subscribe [::subs/opponent-errors])))
         note     (or problem
-                     (when (>= amount 500) "Big runs can take 10 minutes or more, and longer on a phone."))
+                     (when (>= amount 500) parts/big-run-warning))
         running? (= :running status)]
     [:div.labbar
      [:h1 "Player Lab"]

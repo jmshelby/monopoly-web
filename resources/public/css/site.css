@@ -172,7 +172,6 @@ main:focus { outline: none; }
 .wrap { max-width: 1160px; margin: 0 auto; padding: 28px 20px 40px; }
 .col { display: grid; gap: 16px; align-content: start; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.row > [hidden] { display: none; }
 .panel { background: var(--panel); border-radius: 14px; padding: 18px; }
 .dim { color: var(--dim); }
 .sm { font-size: 14px; }
@@ -493,7 +492,7 @@ h2.steady { margin-bottom: 8px; }
 .editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.6; }
 .split .editor :is(.cm-editor, .cm-gutters) { background: #081310; }
 .editor .cm-focused { outline: 3px solid var(--mint); outline-offset: -3px; }
-.side { overflow: auto; padding: 20px; border-left: 1px solid var(--line); }
+.side { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-left: 1px solid var(--line); }
 .side h2:focus { outline: none; }
 .side .seats { grid-template-columns: minmax(0, 1fr); }
 .opponents { margin-bottom: 28px; }

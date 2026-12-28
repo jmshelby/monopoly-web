@@ -34,7 +34,7 @@
                 :on-click     #(re-frame/dispatch [::events/set-games games])}
        games])]
    (when (>= chosen 500)
-     [:p.sm.warn "Big runs can take 10 minutes or more, and longer on a phone."])])
+     [:p.sm.warn parts/big-run-warning])])
 
 (defn- setup-screen [{:keys [games results]}]
   (let [can-run? @(re-frame/subscribe [::subs/can-run?])]
@@ -149,7 +149,7 @@
        ^{:key label}
        [:div.panel [:b value] [:span.dim.sm label]])]))
 
-(defn- run-screen [{:keys [status players results stats total message] :as showdown}]
+(defn- run-screen [{:keys [status players results stats total message reload?] :as showdown}]
   (let [running? (= :running status)]
     [:div.wrap.col.results {:class (when running? "changing")}
      [:div.row.top
@@ -159,7 +159,9 @@
                :else            (results/headline players results))]
       (when-not running?
         [:<>
-         [button {} [::events/repeat-showdown] "Run it again"]
+         (if reload?
+           [button {} [::events/reload-page] "Reload the page"]
+           [button {} [::events/repeat-showdown] "Run it again"])
          [button {:class "quiet"} [::events/change-players] "Change players"]])]
      (when running?
        [parts/progress (count results) total "showdown-title"])

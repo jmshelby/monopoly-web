@@ -224,9 +224,12 @@
 
 (defn- example-auction-rows [results players]
   (let [id->name (into {} (map (juxt :id :name)) players)]
-    (for [{:keys [property winner winning-bid]} (take 3 (mapcat :sample-auctions results))]
+    (for [{:keys [property winner winning-bid participants]} (take 3 (mapcat :sample-auctions results))
+          :let [others (map id->name (remove #{winner} participants))]]
       [(str "Example: " (labels/property-label property))
-       (str (id->name winner) " paid " (money winning-bid))])))
+       (str (id->name winner) " paid " (money winning-bid)
+            (when (seq others)
+              (str ", against " (labels/join-names others))))])))
 
 (defn- auction-rows
   [{:keys [auction-initiated-stats total-auctions-completed total-auctions-passed
