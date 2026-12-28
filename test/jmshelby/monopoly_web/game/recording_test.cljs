@@ -344,3 +344,15 @@
     (let [r (rec/record ps won)]
       (is (every? #(str/starts-with? % "Still in, with $") (vals (rows r "Players"))))
       (is (not-any? #(= "Bankruptcies" (:title %)) (:numbers r))))))
+
+(deftest reading-a-recording-at-a-frame
+  (let [{:keys [frames log] :as recording} (winning-game)]
+    (doseq [index [0 40 (dec (count frames))]
+            :let [frame   (rec/board-at recording index)
+                  entries (rec/entries-by log index)]]
+      (is (= (owners recording (nth frames index)) (:owners frame)))
+      (is (= (dissoc (nth frames index) :owners) (dissoc frame :owners)))
+      (testing "with the log entries that have happened, and no others"
+        (is (= (subvec log 0 entries)
+               (filter #(<= (:tx %) (:tx frame)) log)))))
+    (is (= 0 (rec/entries-by [] 5)))))

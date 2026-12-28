@@ -149,6 +149,16 @@
           (recur (inc middle) high)))
       low)))
 
+(defn board-at
+  "The frame at an index, with :owners as the map of who owns what."
+  [{:keys [boards frames]} index]
+  (update (nth frames index) :owners #(nth boards %)))
+
+(defn entries-by
+  "How many entries of a log have happened by the frame at an index."
+  [entries index]
+  (count (take-while #(<= (:frame %) index) entries)))
+
 ;; ======= Recording ===========================
 
 (defn- advance [state]
@@ -181,13 +191,17 @@
          :monopolies monopolies}
         (recur state (inc steps) frames monopolies)))))
 
+(def everyone-bankrupt
+  "The message of a game that ends without anyone left."
+  "Everyone went bankrupt")
+
 (defn- outcome [{:keys [state error]} players]
   (let [still-in (for [[player seat] (map vector players (:players state))
                        :when (playing? seat)]
                    (:id player))]
     (cond
       error                  {:status :error :winner nil :message error}
-      (empty? still-in)      {:status :error :winner nil :message "Everyone went bankrupt"}
+      (empty? still-in)      {:status :error :winner nil :message everyone-bankrupt}
       (= 1 (count still-in)) {:status :won :winner (first still-in) :message nil}
       :else                  {:status :limit :winner nil :message nil})))
 

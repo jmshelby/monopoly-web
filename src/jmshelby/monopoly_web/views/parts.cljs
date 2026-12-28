@@ -40,11 +40,17 @@
    (for [[index [label value]] (map-indexed vector rows)]
      ^{:key index} [:div [:dt label] [:dd value]])])
 
+(defn modified?
+  "True for a click or key press with another key held down. Those are for the
+  browser, such as opening a link in a new tab, or going back."
+  [event]
+  (or (.-altKey event) (.-ctrlKey event) (.-metaKey event) (.-shiftKey event)))
+
 (defn- tab-for-key
   "Which tab a key press moves to, by position, or nil if it isn't for the
-  tabs. With another key held down it's for the browser, such as going back."
+  tabs."
   [event position total]
-  (when-not (or (.-altKey event) (.-ctrlKey event) (.-metaKey event))
+  (when-not (modified? event)
     (case (.-key event)
       "ArrowRight" (mod (inc position) total)
       "ArrowLeft"  (mod (dec position) total)

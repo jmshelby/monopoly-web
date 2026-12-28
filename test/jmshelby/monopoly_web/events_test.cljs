@@ -8,7 +8,8 @@
    [jmshelby.monopoly-web.strategies :as strategies]
    [jmshelby.monopoly-web.strategies-test :refer [tunable]]
    [jmshelby.monopoly-web.subs :as subs]
-   [jmshelby.monopoly-web.test-helpers :refer [effects stubbed-effects subscribed wins]]))
+   [jmshelby.monopoly-web.test-helpers
+    :refer [effects recording reduced-motion? stubbed-effects subscribed wins]]))
 
 (defn- dispatch
   "Handles the event, and returns the effects it asked for."
@@ -34,11 +35,6 @@
 (defn- can-run? [] (subscribed ::subs/can-run?))
 
 ;; ======= Runs ================================
-
-(re-frame/reg-event-fx
- ::watch
- (fn [{:keys [db]} _]
-   (events/start-run db :watch {:kind :watch :players [leo maya] :seed 1})))
 
 (deftest a-showdown-from-start-to-end
   (dispatch ::events/set-games 25)
@@ -98,8 +94,8 @@
   (dispatch ::events/start-showdown)
   (let [showdown-run (run-id)]
     (dispatch ::events/run-results showdown-run (wins "a" "b" "a" "a" "c"))
-    (let [start (asked-for :run/start (dispatch ::watch))]
-      (is (= {:kind :watch :players [leo maya] :seed 1} (:job start)))
+    (let [start (asked-for :run/start (dispatch ::events/watch-game))]
+      (is (= :watch (get-in start [:job :kind])))
       (is (= {:id (:run-id start) :owner :watch} (:run @app-db)))
       (is (not= showdown-run (:run-id start))))
     (is (= :stopped (:status (showdown))))
@@ -111,7 +107,7 @@
   (dispatch ::events/run-results (run-id) (wins "a"))
   (dispatch ::events/run-ended (run-id) {:status :done})
   (let [before (showdown)]
-    (dispatch ::watch)
+    (dispatch ::events/watch-game)
     (is (= before (showdown)))))
 
 (deftest stopping-keeps-the-results
@@ -141,8 +137,9 @@
     (dispatch ::events/run-ended (run-id) {:status :failed :message given})
     (is (= [:failed shown 1] [(:status (showdown)) (:message (showdown)) (count (:results (showdown)))]))))
 
-(deftest the-games-are-fetched-when-a-showdown-is-near
-  (is (contains? (into {} (dispatch ::events/set-active-panel :showdown)) :run/prepare))
+(deftest the-games-are-fetched-when-they-may-be-needed
+  (doseq [route [:showdown :watch]]
+    (is (contains? (into {} (dispatch ::events/set-active-panel route)) :run/prepare)))
   (is (= [] (dispatch ::events/set-active-panel :home)))
   (is (= :home (:active-panel @app-db))))
 
@@ -168,10 +165,203 @@
     (let [effects (dispatch ::events/watch-showdown-players)]
       (is (= :watch (asked-for :navigate effects)))
       (is (= [leo maya nina] (:table @app-db) (second (asked-for :storage/write effects))))
+      (is (= [leo maya nina] (get-in (asked-for :run/start effects) [:job :players])))
+      (is (= :loading (get-in @app-db [:watch :status])))
       (is (can-run?))))
   (testing "changing players goes back to the cards"
     (dispatch ::events/change-players)
     (is (= :idle (:status (showdown))))))
+
+;; ======= Watch ===============================
+
+(defn- watch [] (:watch @app-db))
+(defn- frame [] (:frame (watch)))
+
+(defn- asked-for? [effect effects]
+  (contains? (into {} effects) effect))
+
+(defn- start-game
+  "Opens Watch and starts a game that's ready at once. Returns the effects of
+  its arrival."
+  []
+  (dispatch ::events/set-active-panel :watch)
+  (dispatch ::events/watch-game)
+  (let [id      (run-id)
+        effects (dispatch ::events/run-results id [recording])]
+    (dispatch ::events/run-ended id {:status :done})
+    effects))
+
+(deftest a-game-to-watch-is-played-first
+  (let [{:keys [job]} (asked-for :run/start (dispatch ::events/watch-game))]
+    (is (= {:kind :watch :players [leo maya nina]} (dissoc job :seed)))
+    (is (int? (:seed job)))
+    (is (= {:status :loading :players [leo maya nina] :data nil :playing? false}
+           (select-keys (watch) [:status :players :data :playing?])))
+    (testing "in the order at the table, and with a new seed each time"
+      (dispatch ::events/table-move "c" -2)
+      (let [again (:job (asked-for :run/start (dispatch ::events/watch-game)))]
+        (is (= [nina leo maya] (:players again)))
+        (is (not= (:seed job) (:seed again)))))))
+
+(deftest a-game-starts-playing-by-itself
+  (let [effects (start-game)]
+    (is (asked-for? :playback/start effects))
+    (is (= {:status :ready :data recording :frame 0 :playing? true :message nil}
+           (select-keys (watch) [:status :data :frame :playing? :message])))
+    (is (nil? (:run @app-db))))
+  (testing "unless the visitor prefers that nothing moves by itself"
+    (reset! reduced-motion? true)
+    (is (not (asked-for? :playback/start (start-game))))
+    (is (= [:ready false] ((juxt :status :playing?) (watch))))
+    (testing "but then it can still be played"
+      (is (asked-for? :playback/start (dispatch ::events/toggle-play)))
+      (is (:playing? (watch)))))
+  (testing "or is on another screen"
+    (reset! reduced-motion? false)
+    (dispatch ::events/watch-game)
+    (dispatch ::events/set-active-panel :home)
+    (is (not (asked-for? :playback/start (dispatch ::events/run-results (run-id) [recording]))))
+    (is (= [:ready false] ((juxt :status :playing?) (watch))))))
+
+(deftest a-game-plays-to-its-last-turn
+  (start-game)
+  (is (= [] (dispatch ::events/tick)))
+  (is (= [1 true] [(frame) (:playing? (watch))]))
+  (dispatch ::events/tick)
+  (let [effects (dispatch ::events/tick)]
+    (is (asked-for? :playback/stop effects))
+    (is (= [3 false] [(frame) (:playing? (watch))])))
+  (testing "and a late tick changes nothing"
+    (let [before (watch)]
+      (dispatch ::events/tick)
+      (is (= before (watch))))))
+
+(deftest playing-and-pausing
+  (start-game)
+  (is (asked-for? :playback/stop (dispatch ::events/toggle-play)))
+  (dispatch ::events/tick)
+  (is (= [0 false] [(frame) (:playing? (watch))]))
+  (is (asked-for? :playback/start (dispatch ::events/toggle-play)))
+  (is (:playing? (watch))))
+
+(deftest normal-and-fast
+  (is (= 3 (asked-for :playback/start (start-game))))
+  (is (= 12 (asked-for :playback/start (dispatch ::events/toggle-speed))))
+  (is (= 3 (asked-for :playback/start (dispatch ::events/toggle-speed))))
+  (testing "changing it doesn't start a paused game"
+    (dispatch ::events/toggle-play)
+    (is (= [] (dispatch ::events/toggle-speed)))
+    (is (= 12 (asked-for :playback/start (dispatch ::events/toggle-play)))))
+  (testing "and it stays for the next game"
+    (is (= 12 (asked-for :playback/start (start-game))))))
+
+(deftest jumping-to-a-turn
+  (start-game)
+  (doseq [[wanted shown] [[2 2] [99 3] [-1 0] [##Inf 3]]]
+    (is (asked-for? :playback/stop (dispatch ::events/seek wanted)))
+    (is (= [shown false] [(frame) (:playing? (watch))]) wanted)))
+
+(deftest leaving-watch-pauses
+  (start-game)
+  (dispatch ::events/tick)
+  (is (not (asked-for? :playback/stop (dispatch ::events/set-active-panel :watch))))
+  (is (:playing? (watch)))
+  (is (asked-for? :playback/stop (dispatch ::events/set-active-panel :lab)))
+  (is (= [:ready 1 false] ((juxt :status :frame :playing?) (watch))))
+  (testing "and coming back doesn't lose the place"
+    (dispatch ::events/set-active-panel :watch)
+    (is (= [:ready 1 false] ((juxt :status :frame :playing?) (watch))))))
+
+(deftest replaying
+  (start-game)
+  (dispatch ::events/seek 3)
+  (let [data    (:data (watch))
+        effects (dispatch ::events/replay)]
+    (is (asked-for? :playback/start effects))
+    (is (not (asked-for? :run/start effects)))
+    (is (identical? data (:data (watch))))
+    (is (= [0 true] [(frame) (:playing? (watch))]))))
+
+(deftest another-game-with-the-same-players
+  (let [seed (get-in (asked-for :run/start (dispatch ::events/watch-game)) [:job :seed])]
+    (dispatch ::events/run-results (run-id) [recording])
+    (dispatch ::events/seek 3)
+    (testing "even if the table has changed since"
+      (dispatch ::events/table-move "c" -2)
+      (dispatch ::events/table-rename "a" "Zoe"))
+    (let [effects       (dispatch ::events/watch-another-game)
+          {:keys [job]} (asked-for :run/start effects)]
+      (is (= [leo maya nina] (:players job)))
+      (is (not= seed (:seed job)))
+      (is (asked-for? :playback/stop effects))
+      (is (= [:loading nil 0] ((juxt :status :data :frame) (watch)))))))
+
+(deftest back-to-the-cards
+  (testing "from a game"
+    (start-game)
+    (let [effects (dispatch ::events/change-watched-players)]
+      (is (asked-for? :playback/stop effects))
+      (is (not (asked-for? :run/stop effects)))
+      (is (= [:idle false nil] ((juxt :status :playing? :data) (watch))))))
+  (testing "from one that isn't ready, which can still arrive"
+    (dispatch ::events/watch-game)
+    (let [id (run-id)]
+      (is (asked-for? :run/stop (dispatch ::events/change-watched-players)))
+      (is (= [] (dispatch ::events/run-results id [recording])))
+      (dispatch ::events/run-ended id {:status :stopped})
+      (is (= [:idle false nil nil] ((juxt :status :playing? :data :message) (watch))))
+      (is (nil? (:run @app-db))))))
+
+(deftest a-running-showdown-goes-on-when-a-watched-game-is-put-away
+  (start-game)
+  (dispatch ::events/start-showdown)
+  (is (not (asked-for? :run/stop (dispatch ::events/change-watched-players))))
+  (is (= :running (:status (showdown)))))
+
+(deftest a-game-that-cant-be-shown-says-why
+  (doseq [[given shown] [["The run got stuck." "The run got stuck."]
+                         ["" "The run stopped because of an error."]]]
+    (dispatch ::events/watch-game)
+    (dispatch ::events/run-ended (run-id) {:status :failed :message given})
+    (is (= [:failed shown] ((juxt :status :message) (watch)))))
+  (testing "also when its run is done and there still isn't a game"
+    (dispatch ::events/watch-game)
+    (dispatch ::events/run-ended (run-id) {:status :done})
+    (is (= [:failed "The run stopped because of an error."] ((juxt :status :message) (watch)))))
+  (testing "also when another run takes its place"
+    (dispatch ::events/watch-game)
+    (dispatch ::events/start-showdown)
+    (is (= [:failed "Stopped because another run started."] ((juxt :status :message) (watch))))
+    (is (= :running (:status (showdown)))))
+  (testing "but a game that's here stays, however its run ends"
+    (doseq [end! [#(dispatch ::events/run-ended (run-id) {:status :done})
+                  #(dispatch ::events/run-ended (run-id) {:status :stopped})
+                  #(dispatch ::events/run-ended (run-id) {:status :failed :message "Too late"})
+                  #(dispatch ::events/start-showdown)]]
+      (dispatch ::events/set-active-panel :watch)
+      (dispatch ::events/watch-game)
+      (dispatch ::events/run-results (run-id) [recording])
+      (let [before (watch)]
+        (end!)
+        (is (= :ready (:status before)))
+        (is (= before (watch)))))))
+
+(deftest reading-the-log
+  (start-game)
+  (dispatch ::events/tick)
+  (dispatch ::events/read-log true)
+  (dispatch ::events/tick)
+  (testing "keeps it at the turn it was at"
+    (is (= [2 1] [(frame) (:log-frame (watch))]))
+    (dispatch ::events/read-log true)
+    (is (= 1 (:log-frame (watch)))))
+  (testing "until the reader is done, or goes to another turn"
+    (doseq [event [[::events/read-log false] [::events/seek 0] [::events/replay]
+                   [::events/set-watch-tab :log]]]
+      (dispatch ::events/read-log true)
+      (is (some? (:log-frame (watch))))
+      (apply dispatch event)
+      (is (nil? (:log-frame (watch))) event))))
 
 ;; ======= The table ===========================
 

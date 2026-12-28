@@ -83,6 +83,7 @@
     (is (= "Game board. Leo owns 2 properties, Maya owns 1 property, Nina is bankrupt, Omar owns 1 property, Ruth owns 0 properties and Sam owns 0 properties."
            (name-of {})))
     (is (str/starts-with? (name-of {:turn 122 :turns 206}) "Game board, turn 122 of 206. Leo owns"))
+    (is (str/starts-with? (name-of {:turn 122}) "Game board, turn 122. Leo owns"))
     (is (= "Game board" (name-of {:frame nil})))
     (testing "and the most popular square on the heat map"
       (is (str/ends-with? (name-of {:heat (assoc (vec (range 40)) 10 160)}) " Most landings: Jail, with 160."))
@@ -100,6 +101,27 @@
       (is (= ["Reading Railroad, owned by Maya" "Oriental Ave, owned by Omar"
               "Park Place, owned by Leo, 3 houses" "Boardwalk, owned by Leo, hotel"]
              (filter #(str/includes? % "owned") (square-titles html)))))))
+
+;; ======= Looking at a square =================
+
+(deftest finding-the-square-at-a-point
+  (doseq [square (range 40)
+          :let [[x y w h] (board/square-box square)]]
+    (is (= square (board/square-at (+ x (/ w 2)) (+ y (/ h 2))))))
+  (doseq [[x y] [[350 350] [81 81] [-5 300] [300 705]]]
+    (is (nil? (board/square-at x y)))))
+
+(deftest about-a-square
+  (let [about #(board/about % (merge {:frame frame :players players} %2))]
+    (is (= {:label "Boardwalk" :facts ["owned by Leo" "hotel"]} (about 39 {})))
+    (is (= {:label "Park Place" :facts ["owned by Leo" "3 houses"]} (about 37 {})))
+    (is (= {:label "Reading Railroad" :facts ["owned by Maya"]} (about 5 {})))
+    (is (= {:label "Baltic Ave" :facts ["nobody owns it"]} (about 3 {})))
+    (is (= {:label "Go to Jail" :facts []} (about 30 {})))
+    (testing "with its landings on the heat map"
+      (is (= ["nobody owns it" "1 landing"] (:facts (about 1 {:heat (vec (range 40))})))))
+    (testing "before there's a game"
+      (is (= ["nobody owns it"] (:facts (about 39 {:frame nil})))))))
 
 ;; ======= Tokens ==============================
 

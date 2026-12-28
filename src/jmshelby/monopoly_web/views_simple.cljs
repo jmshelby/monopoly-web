@@ -1,15 +1,12 @@
 (ns jmshelby.monopoly-web.views-simple
   (:require
-   [cljs.pprint :refer [pprint]]
    [re-frame.core :as re-frame]
    [reagent.core :as r]
    [jmshelby.monopoly.simulation.output :as output]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.subs :as subs]
-   [jmshelby.monopoly.analysis :as analysis]
    [jmshelby.monopoly.players.registry :as registry]
-   [reagent.dom :as rdom]
    ["@codemirror/state" :refer [EditorState]]
    ["@codemirror/view" :refer [EditorView lineNumbers keymap highlightActiveLine]]
    ["@codemirror/commands" :refer [defaultKeymap history historyKeymap]]
@@ -47,20 +44,6 @@
 
 ;; ----- Player profiles -------------------
 
-(defn profile-label
-  "Display name for a profile id, e.g. :railroad-baron -> \"Railroad Baron\""
-  [profile]
-  (or (:label (registry/by-id profile))
-      (when (= :custom profile) "Custom")
-      (some-> profile name)))
-
-(defn player-label
-  "\"Player A (Shark)\" for a game-state player"
-  [player]
-  (str "Player " (:id player)
-       (when-let [label (profile-label (:profile player))]
-         (str " (" label ")"))))
-
 (defn profile-select
   "Dropdown of the built-in player profiles"
   [{:keys [value on-change disabled]}]
@@ -70,171 +53,6 @@
    (for [{:keys [id label difficulty]} registry/profiles]
      [:option {:key id :value (name id)}
       (str label " (" (name difficulty) ")")])])
-
-(defn simple-setup-panel []
-  (let [players (re-frame/subscribe [::subs/players])]
-    [:div.page
-     [:h1 "Setup Game"]
-     [:div
-      [:h3 "Players"]
-      (doall
-       (for [[idx {:keys [profile]}] (map-indexed vector @players)]
-         [:div {:key idx :style {:margin-bottom "1em"}}
-          [:div.player-row
-           [:label.player-row-label
-            (str "Player " (inc idx) ": ")]
-           [profile-select {:value     profile
-                            :on-change #(re-frame/dispatch [::events/set-player-profile idx %])}]
-           (when (> (count @players) events/min-players)
-             [:button {:class "btn-secondary"
-                       :title "Remove this player"
-                       :on-click #(re-frame/dispatch [::events/remove-player idx])}
-              "✕"])]
-          [:div.player-desc {:style {:font-size "0.85em" :color "#888"}}
-           (:description (registry/by-id profile))]]))
-      (when (< (count @players) events/max-players)
-        [:button {:class "btn-secondary"
-                  :style {:margin-bottom "1em"}
-                  :on-click #(re-frame/dispatch [::events/add-player])}
-         "+ Add Player"])]
-     [:div.button-row
-      [:button {:class "btn-secondary"
-                :on-click #(re-frame/dispatch [::events/navigate :battle-opoly])}
-       "← Back"]
-      [:button {:class "btn-success"
-                :on-click #(re-frame/dispatch [::events/navigate :single-game])}
-       "Play!"]]]))
-
-(defn simple-single-game-panel []
-  (let [game-state (re-frame/subscribe [::subs/single-game-state])
-        running? (re-frame/subscribe [::subs/single-game-running?])
-        game-log (re-frame/subscribe [::subs/game-log])]
-    [:div.page
-     [:h1 "Single Game Play"]
-     [:div.button-row
-      [:button {:on-click #(re-frame/dispatch [::events/navigate :setup])}
-       "← Back to Setup"]
-      [:button {:style {:background-color (if @running? "#dc3545" "#28a745")
-                        :color "white" :border "none" :padding "0.5em 1em"}
-                :on-click #(re-frame/dispatch (if @running?
-                                              [::events/stop-single-game]
-                                              [::events/start-single-game]))}
-       (if @running? "Stop Game" "Play Game")]
-      (when @running?
-        [:button {:style {:background-color "#007bff" :color "white" :border "none"
-                          :padding "0.5em 1em"}
-                  :on-click #(re-frame/dispatch [::events/simulate-dice-roll])}
-         "Roll Dice"])]
-
-     [:div {:style {:margin-top "2em"}}
-      [:h3 "Game Summary"]
-      [:div {:class "code-block" :style {:min-height "200px" :font-size "12px"}}
-       (if @game-state
-         (let [players (:players @game-state)
-               transactions (:transactions @game-state)
-               active-players (->> players (filter #(= :playing (:status %))))
-               bankrupt-players (->> players (filter #(= :bankrupt (:status %))))
-               winner (when (= 1 (count active-players)) (first active-players))
-               tx-by-type (frequencies (map :type transactions))
-               total-cash (apply + (map :cash players))
-               total-properties (apply + (map #(count (:properties %)) players))
-
-               ;; Calculate bank flows
-               money-to-bank (->> transactions
-                                  (filter #(= (:to %) :bank))
-                                  (map :amount)
-                                  (apply + 0))
-               money-from-bank (->> transactions
-                                    (filter #(= (:from %) :bank))
-                                    (map :amount)
-                                    (apply + 0))
-               net-bank-flow (- money-to-bank money-from-bank)
-
-               ;; Auction stats
-               auction-initiated (->> transactions (filter #(= :auction-initiated (:type %))) count)
-               auction-completed (->> transactions (filter #(= :auction-completed (:type %))) count)
-               auction-passed (->> transactions (filter #(= :auction-passed (:type %))) count)]
-
-           [:div
-            ;; Game Overview
-            [:div {:style {:margin-bottom "1em"}}
-             [:strong "📊 GAME OVERVIEW"] [:br]
-             (str "   Status: " (name (:status @game-state))) [:br]
-             (when winner
-               (str "   🏆 Winner: " (player-label winner))) [:br]
-             (str "   Total Transactions: " (count transactions)) [:br]]
-
-            ;; Players
-            [:div {:style {:margin-bottom "1em"}}
-             [:strong "👥 PLAYERS"] [:br]
-             (str "   Total: " (count players) " (Active: " (count active-players)
-                  ", Bankrupt: " (count bankrupt-players) ")") [:br]]
-
-            ;; Economics
-            [:div {:style {:margin-bottom "1em"}}
-             [:strong "💰 ECONOMICS"] [:br]
-             (str "   Total Cash in Circulation: $" total-cash) [:br]
-             (str "   Properties Owned: " total-properties) [:br]
-             (str "   Money Paid to Bank: $" money-to-bank) [:br]
-             (str "   Money Received from Bank: $" money-from-bank) [:br]
-             (str "   Net Bank Flow: $" (Math/abs net-bank-flow)
-                  (if (pos? net-bank-flow) " (to bank)" " (from bank)")) [:br]]
-
-            ;; Transaction Breakdown (top 5)
-            [:div {:style {:margin-bottom "1em"}}
-             [:strong "📝 TRANSACTION BREAKDOWN"] [:br]
-             (for [[tx-type count] (take 5 (sort-by second > tx-by-type))]
-               [:div {:key tx-type} (str "   " (name tx-type) ": " count) [:br]])]
-
-            ;; Player Outcomes
-            [:div {:style {:margin-bottom "1em"}}
-             [:strong "🎯 PLAYER OUTCOMES"] [:br]
-             (for [player players]
-               [:div {:key (:id player)}
-                (str "   " (player-label player) " (" (name (:status player)) "): $"
-                     (:cash player) " cash, " (count (:properties player)) " properties") [:br]])]
-
-            ;; Auctions (if any)
-            (when (> auction-initiated 0)
-              [:div {:style {:margin-bottom "1em"}}
-               [:strong "🏛️ AUCTION ANALYSIS"] [:br]
-               (str "   Total Auctions Initiated: " auction-initiated) [:br]
-               (str "   Auctions Completed: " auction-completed
-                    " (" (if (> auction-initiated 0)
-                           (.toFixed (* 100 (/ auction-completed auction-initiated)) 1)
-                           "0") "%)") [:br]
-               (str "   Auctions Passed: " auction-passed
-                    " (" (if (> auction-initiated 0)
-                           (.toFixed (* 100 (/ auction-passed auction-initiated)) 1)
-                           "0") "%)") [:br]])
-
-            ;; Bankruptcies (if any)
-            (when (seq bankrupt-players)
-              [:div {:style {:margin-bottom "1em"}}
-               [:strong "💸 BANKRUPTCIES"] [:br]
-               (for [player bankrupt-players]
-                 [:div {:key (:id player)}
-                  (str "   " (player-label player) " went bankrupt") [:br]])])
-
-            ;; Game Health
-            [:div
-             (cond
-               (:exception @game-state)
-               [:span {:style {:color "red"}} "❌ Game ended with an exception"]
-               (:failsafe-stop @game-state)
-               [:span {:style {:color "orange"}} "⏱ Stopped by failsafe (no winner)"]
-               :else
-               [:span {:style {:color "green"}} "✅ Game completed normally"])]])
-         [:p "No game loaded"])]]
-
-     [:div {:style {:margin-top "2em"}}
-      [:h3 "Transaction Log"]
-      [:div {:class "code-block" :style {:height "600px"}}
-       (if (and @game-state (:transactions @game-state) (seq (:transactions @game-state)))
-         [:pre {:style {:font-size "11px" :margin "0" :line-height "1.3" :white-space "pre-wrap"
-                        :color "#cccccc" :background-color "transparent"}}
-          (with-out-str (analysis/print-transaction-log @game-state))]
-         [:p "Transaction details will appear here..."])]]]))
 
 (defn simple-player-lab-panel []
   (let [running? (re-frame/subscribe [::subs/player-lab-running?])
@@ -358,6 +176,4 @@
   [screen]
   [:div.old [screen]])
 
-(defmethod routes/panels :watch [_] [old-screen simple-setup-panel])
-(defmethod routes/panels :single-game [_] [old-screen simple-single-game-panel])
 (defmethod routes/panels :lab [_] [old-screen simple-player-lab-panel])

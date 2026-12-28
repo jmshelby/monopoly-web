@@ -23,17 +23,19 @@
               :message    nil
               :started-at nil}
 
+   :watch {:status    :idle ; or :loading, :ready, :failed
+           :players   []    ; the ones in this game, whatever the table is now
+           :message   nil
+           :data      nil   ; the recording
+           :frame     0
+           :playing?  false
+           :fast?     false
+           :heat?     false
+           :tab       :moments ; or :log, :numbers
+           ;; The frame the log stays at while someone reads further down in it
+           :log-frame nil}
+
    ;; ======= For the old screens ==============
-
-   :game-setup {;; One entry per seat, profile ids from players.registry
-                :players [{:profile :steady} {:profile :steady}
-                          {:profile :steady} {:profile :steady}]}
-
-   ;; Single game state and results
-   :single-game {:state nil
-                 :running? false
-                 :summary nil
-                 :log []}
 
    ;; Player lab state
    :player-lab {:num-games 300

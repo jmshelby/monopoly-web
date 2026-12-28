@@ -19,17 +19,15 @@
         ;; Addresses from before the redesign
         ["setup"       :showdown]
         ["bulk-sim"    :showdown]
-        ["single-game" :single-game]
+        ["single-game" :watch]
         ["player-lab"  :lab]
         [true          :home]]])
 
 (defn nav-item
   "The navigation item a route belongs to, or nil for home."
   [route]
-  (case route
-    (:watch :single-game) :watch
-    (:showdown :lab)      route
-    nil))
+  (when (#{:showdown :watch :lab} route)
+    route))
 
 (defn- parse [url]
   (let [path (-> url
@@ -52,13 +50,9 @@
   (pushy/start! @history))
 
 (defn- current-route
-  "The route for one of the names the old screens use."
+  "The route for the name the old Lab uses for home."
   [route]
-  (case route
-    :battle-opoly :home
-    :player-lab   :lab
-    :setup        :watch
-    route))
+  (if (= :battle-opoly route) :home route))
 
 (defn go!
   "Moves to the screen for a route."

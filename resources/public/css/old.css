@@ -73,12 +73,8 @@
 
 /* ======= Page layout helpers =============== */
 
-.old .page { padding: 2em; }
-.old .button-row { display: flex; flex-wrap: wrap; gap: 0.5em 1em; }
 .old .player-row { display: flex; flex-wrap: wrap; align-items: center; row-gap: 0.5em; }
-.old .player-row button { margin-left: 0.5em; }
 .old .player-row-label { width: 6em; flex-shrink: 0; margin: 0; }
-.old .player-desc { margin-left: 6em; }
 .old .highlight { color: #ffff66; background-color: transparent; }
 
 /* ======= Player Lab ======================== */
@@ -120,10 +116,8 @@
   .old { font-size: 11pt; }
   .old h1 { font-size: 1.6em; }
   .old button { white-space: normal; max-width: 100%; }
-  .old .page { padding: 1em; }
   .old .player-row-label { width: auto; margin-right: 0.5em; }
   .old .player-row select { flex: 1 1 0; min-width: 0; }
-  .old .player-desc { margin-left: 0; }
   .old .player-lab-container { flex-direction: column; height: auto; }
   .old :is(.player-lab-left-panel, .player-lab-right-panel) { width: 100%; border-right: none; }
   .old .player-lab-right-panel { padding: 1em; }

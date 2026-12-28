@@ -69,6 +69,14 @@
   [square]
   (turn-box [(left-edge square) 620 (width square) 80] (quarters square)))
 
+(defn square-at
+  "The square at a point of the picture, or nil in the middle of the board."
+  [px py]
+  (first (filter (fn [square]
+                   (let [[x y w h] (square-box square)]
+                     (and (<= x px (+ x w)) (<= y py (+ y h)))))
+                 (range 40))))
+
 (defn- spot
   "The point this far in from a square's inner edge, and this far beside its
   middle. A corner has no inner edge, so there it's from the top."
@@ -114,15 +122,26 @@
                      :tax        {:lines ["TAX"] :size 17 :depth 18 :token-depth 56})))
           (:cells defs/board)))))
 
-(defn- description
+(defn- facts
   "What a square shows, in words."
-  [label {:keys [player houses] :or {houses 0}} players landings]
-  (str/join ", "
-            (cond-> [label]
-              player         (conj (str "owned by " (:name (nth players player))))
-              (= 5 houses)   (conj "hotel")
-              (< 0 houses 5) (conj (labels/counted houses "house"))
-              landings       (conj (labels/counted landings "landing")))))
+  [{:keys [player houses] :or {houses 0}} players landings]
+  (cond-> []
+    player         (conj (str "owned by " (:name (nth players player))))
+    (= 5 houses)   (conj "hotel")
+    (< 0 houses 5) (conj (labels/counted houses "house"))
+    landings       (conj (labels/counted landings "landing"))))
+
+(defn about
+  "A square's name, and what the board shows of it in words. The options are
+  those of the board."
+  [number {:keys [frame players heat]}]
+  (let [{:keys [label property]} (squares number)
+        owned                    (get (:owners frame) property)
+        facts                    (facts owned players (when heat (nth heat number)))]
+    {:label label
+     :facts (if (and property (not owned))
+              (into ["nobody owns it"] facts)
+              facts)}))
 
 (defn- rect [[x y w h] attributes]
   [:rect (merge {:x x :y y :width w :height h} attributes)])
@@ -159,7 +178,7 @@
         place #(turn-box % (quarters number))
         share (when landings (/ landings most))]
     [:g
-     [:title (description label owned players landings)]
+     [:title (str/join ", " (cons label (facts owned players landings)))]
      [rect (place [x 620 w 80])
       {:class "square" :fill (if share (heat-color share) paper) :stroke "#4d6b5c"}]
      (when property
@@ -193,7 +212,8 @@
         owned                (frequencies (map :player (vals owners)))
         most                 (when heat (apply max heat))]
     (str "Game board"
-         (when turn (str ", turn " turn " of " turns))
+         (when turn (str ", turn " turn))
+         (when turns (str " of " turns))
          (when frame
            (str ". "
                 (labels/join-names
@@ -208,8 +228,8 @@
 (defn board
   "The board after a turn. frame is a frame of a recording with :owners as the
   map of who owns what, or nil for an empty board. heat is how often each
-  square was landed on, to color the squares by it, or nil. With turn and
-  turns, screen readers say which turn it is."
+  square was landed on, to color the squares by it, or nil. With turn, screen
+  readers say which turn it is, and with turns, of how many."
   [{:keys [frame players heat] :as options}]
   (let [most (when heat (max 1 (apply max heat)))]
     [:svg.board {:viewBox "0 0 700 700" :role "img" :aria-label (summary options)}
@@ -227,5 +247,5 @@
                     :when (not (contains? (:out frame) seat))
                     :let [cell    (nth (:cells frame) seat)
                           [x y r] (token-spot cell (:token-depth (squares cell)) seat (count players) (some? heat))]]
-                [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
+                [:circle {:key seat :cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
                  [:title name]])))]]))

@@ -53,28 +53,26 @@
  (fn [{:keys [stats results players]} _]
    (results/report stats results players)))
 
+;; ======= Watch ===============================
+
+(re-frame/reg-sub
+ ::watch
+ (fn [db _]
+   (:watch db)))
+
+(re-frame/reg-sub
+ ::recording
+ :<- [::watch]
+ (fn [watch _]
+   (:data watch)))
+
+(re-frame/reg-sub
+ ::big-moments
+ :<- [::recording]
+ (fn [recording _]
+   (filterv :moment (:log recording))))
+
 ;; ======= For the old screens =================
-
-(re-frame/reg-sub
- ::players
- (fn [db _]
-   (get-in db [:game-setup :players])))
-
-;; Single game subscriptions
-(re-frame/reg-sub
- ::single-game-state
- (fn [db _]
-   (get-in db [:single-game :state])))
-
-(re-frame/reg-sub
- ::single-game-running?
- (fn [db _]
-   (get-in db [:single-game :running?])))
-
-(re-frame/reg-sub
- ::game-log
- (fn [db _]
-   (get-in db [:single-game :log])))
 
 ;; UI state subscriptions
 (re-frame/reg-sub

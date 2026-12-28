@@ -311,8 +311,64 @@ dd { margin-left: auto; text-wrap: balance; }
 
 /* ======= Watching a game =================== */
 
-.game { display: grid; grid-template-columns: minmax(0, 560px) 1fr; gap: 28px; }
-.say { position: absolute; inset: 44% 17% 14%; font-size: 24px; line-height: 1.2; }
+.wrap { position: relative; }
+/* Only for screen readers */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The board leaves room for the buttons under it, in windows that aren't high. */
+.game { display: grid; grid-template-columns: minmax(0, clamp(340px, 100vh - 210px, 560px)) 1fr; gap: 28px; }
+.table { display: grid; gap: 6px; align-content: start; position: relative; }
+.game .on-board { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.on-board:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.game :is(.turn, .say) { pointer-events: none; }
+.game .turn { font-size: 34px; }
+
+.say { position: absolute; inset: 44% 17% 14%; overflow: hidden; font-size: 24px; line-height: 1.2; text-wrap: balance; }
+/* The longest trades don't fit, but they're in the log */
+.say.long {
+  left: 13%;
+  right: 13%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  font-size: 19px;
+}
+/* Leaves room for the heat map's key */
+.say.short { bottom: 27%; }
+.say.long.short { -webkit-line-clamp: 5; }
+.say.end { font-size: 28px; animation: pop .5s; }
+.say.end.long { font-size: 20px; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); } }
+
+.waiting .say { font: 400 16px/1.4 Inter, system-ui, sans-serif; }
+.waiting .bar { margin-top: 18px; background: #9cc4a8; }
+.waiting .bar i { width: 30%; background: #17342a; animation: busy 1s ease-in-out infinite alternate; }
+@keyframes busy { to { transform: translateX(234%); } }
+@media (prefers-reduced-motion: reduce) { .waiting .bar { display: none; } }
+
+/* Tokens move to their next square, unless there's no time for it */
+.gliding circle { transition: cx .25s, cy .25s; }
+
+.picked { position: absolute; border: 3px solid var(--bg); box-shadow: inset 0 0 0 2px #fff; pointer-events: none; }
+.card {
+  position: absolute;
+  display: grid;
+  width: max-content;
+  max-width: 62%;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .4);
+  color: var(--ink);
+  font: 14px/1.45 Inter, system-ui, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.card b { font: 600 17px/1.3 var(--heading); }
+.card span::first-letter { text-transform: uppercase; }
+
+/* So the buttons beside it don't move when it changes from Play to Pause */
+#watch-play { min-width: 84px; }
 .sw {
   display: flex;
   align-items: center;
@@ -337,13 +393,28 @@ dd { margin-left: auto; text-wrap: balance; }
 .sw[aria-checked=true] i { background: var(--go); }
 .sw[aria-checked=true] i::after { left: 19px; }
 
+.game h2 { font-size: 18px; margin-bottom: 6px; }
+.standings { margin: 0; padding: 0; list-style: none; }
 .stand { display: grid; grid-template-columns: 14px 140px 1fr 64px; gap: 4px 10px; align-items: center; padding: 6px 0; }
 .stand small { margin-left: 6px; color: var(--dim); font-size: 13px; }
-.stand i { display: block; height: 12px; min-width: 2px; border-radius: 3px; }
+.stand span { overflow-wrap: anywhere; }
+.stand i:not(.dot) { display: block; height: 12px; border-radius: 3px; }
 .stand span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .out { opacity: .5; }
 
+.chart { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 26px; color: var(--dim); font-size: 13px; }
+.plot { position: relative; flex: 0 0 100%; height: 150px; }
+.plot span { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--line); line-height: 1.3; }
+/* The lines start next to the amounts */
+.plot svg { position: absolute; left: 46px; width: calc(100% - 46px); height: 100%; overflow: visible; }
+.plot + span { margin-left: 46px; }
+
+.details { position: relative; }
 .list { height: 230px; overflow: auto; }
+.list:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+/* What's out of sight takes no time, which matters in a long log. A list has up to 50 entries. */
+.list ul { margin: 0; padding: 0; list-style: none; content-visibility: auto; contain-intrinsic-height: auto 2200px; }
+.list > p { padding: 14px 6px; }
 .list button {
   display: grid;
   grid-template-columns: 52px 1fr;
@@ -357,7 +428,26 @@ dd { margin-left: auto; text-wrap: balance; }
   text-align: left;
 }
 .list button:hover, .list .now { background: var(--panel2); }
+.list button:focus-visible { outline-offset: -3px; }
 .list span:first-child { color: var(--dim); font-variant-numeric: tabular-nums; }
+.numbers { padding: 14px 6px 0; }
+.numbers h3 { margin-bottom: 8px; }
+.numbers section { padding-bottom: 20px; font-size: 15px; }
+/* Over the entries, so that they stay where they are */
+.latest { position: absolute; top: 53px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 14px rgb(0 0 0 / .5); }
+
+/* Where the board is small */
+@media (max-width: 960px), (max-height: 680px) {
+  .game .turn { font-size: 24px; }
+  .say { font-size: 18px; }
+  .say.long { font-size: 15px; }
+  .say.end { font-size: 21px; }
+  .say.end.long { font-size: 16px; }
+  .waiting .say { font-size: 14px; }
+}
+@media (max-width: 960px) {
+  .game { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+}
 
 /* ======= Lab =============================== */
 
@@ -430,7 +520,6 @@ dd { margin-left: auto; text-wrap: balance; }
 
   .game { gap: 14px; }
   .act .go { max-width: none; }
-  .say { font-size: 18px; }
   .stand { grid-template-columns: 14px 122px 1fr 60px; }
   .list { height: auto; max-height: 320px; }
 

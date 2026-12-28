@@ -31,6 +31,28 @@
  (fn [_]
    (@stop-latest!)))
 
+;; What moves a watched game along, or nil
+(defonce ^:private playback (atom nil))
+
+(defn- stop-playback! []
+  (js/clearInterval @playback))
+
+(re-frame/reg-fx
+ :playback/start
+ (fn [turns-per-second]
+   (stop-playback!)
+   (reset! playback (js/setInterval #(re-frame/dispatch [::events/tick])
+                                    (/ 1000 turns-per-second)))))
+
+(re-frame/reg-fx
+ :playback/stop
+ stop-playback!)
+
+(re-frame/reg-cofx
+ :reduced-motion?
+ (fn [cofx]
+   (assoc cofx :reduced-motion? (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)")))))
+
 (re-frame/reg-fx
  :storage/write
  (fn [[key data]]

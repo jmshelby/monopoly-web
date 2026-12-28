@@ -11,6 +11,7 @@
    [jmshelby.monopoly-web.views.home]
    [jmshelby.monopoly-web.views.shell :refer [shell]]
    [jmshelby.monopoly-web.views.showdown]
+   [jmshelby.monopoly-web.views.watch]
    [jmshelby.monopoly-web.views-simple]
    [jmshelby.monopoly.simulation :as core-sim]
    [jmshelby.monopoly-web.player-eval :as player-eval]))

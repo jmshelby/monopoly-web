@@ -1,6 +1,8 @@
 (ns jmshelby.monopoly-web.views.home
   (:require
    [clojure.string :as str]
+   [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.sample :as sample]
@@ -40,6 +42,12 @@
      [:h3 "See who wins, and why"]
      [:p.dim "Win rates, game length, auctions and more. One game is luck. Hundreds show who’s better."]]]])
 
+(defn- watch-now!
+  "Starts a game with the saved table, while the link opens Watch."
+  [event]
+  (when-not (parts/modified? event)
+    (re-frame/dispatch [::events/watch-game])))
+
 (defn- single-game []
   (let [{:keys [players turn turns]} sample/watched]
     [:section.watch-one
@@ -54,7 +62,7 @@
      [:div.col
       [:h2 "Or watch one unfold"]
       [:p.dim "Follow a single game turn by turn: who owns what, who’s getting rich, and which squares everyone keeps landing on."]
-      [:div [:a.button {:href (routes/url-for :watch)} "Watch a game"]]]]))
+      [:div [:a.button {:href (routes/url-for :watch) :on-click watch-now!} "Watch a game"]]]]))
 
 (defn- how-tough
   "A strategy's difficulty, in words that say what's difficult."
