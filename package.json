@@ -2,9 +2,9 @@
 	"name": "jmshelby.monopoly-web",
 	"scripts": {
 		"ancient": "clojure -Sdeps '{:deps {com.github.liquidz/antq {:mvn/version \"RELEASE\"}}}' -m antq.core",
-		"watch": "shadow-cljs watch app",
+		"watch": "shadow-cljs watch app worker",
 		"test": "shadow-cljs compile test && node target/test.js",
-		"release": "npx shadow-cljs release app",
+		"release": "SITE_VERSION=$(date +%s) shadow-cljs release app worker",
 		"build-report": "npx shadow-cljs run shadow.cljs.build-report app target/build-report.html"
 	},
 	"dependencies": {

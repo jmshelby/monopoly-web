@@ -15,6 +15,7 @@ pom.xml.asc
 
 # Shadow-cljs build artifacts
 /resources/public/js/compiled/
+/resources/public/js/worker/
 /.shadow-cljs/
 .shadow-cljs/
 

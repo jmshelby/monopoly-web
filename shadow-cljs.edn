@@ -14,7 +14,11 @@
    :output-dir "resources/public/js/compiled"
    :asset-path "/js/compiled"
    :modules
-   {:app {:init-fn jmshelby.monopoly-web.core/init}}
+   {:app {:init-fn jmshelby.monopoly-web.core/init
+          ;; Release builds warn if the page doesn't include its version
+          :entries [jmshelby.monopoly-web.version]}}
+   :closure-defines
+   {jmshelby.monopoly-web.version/id #shadow/env ["SITE_VERSION" "dev"]}
    :compiler-options
    {:warnings {:redef false}}
    :devtools
@@ -25,6 +29,18 @@
     {:closure-defines
      { 
       re-com.config/root-url-for-compiler-output "http://localhost:8290/js/compiled/app/cljs-runtime/"}}}}
+
+  :worker
+  {:target     :browser
+   :output-dir "resources/public/js/worker"
+   :asset-path "/js/worker"
+   :modules
+   {:worker {:init-fn    jmshelby.monopoly-web.worker/init
+             :web-worker true}}
+   :closure-defines
+   {jmshelby.monopoly-web.version/id #shadow/env ["SITE_VERSION" "dev"]}
+   :devtools
+   {:enabled false}}
 
   :test
   {:target    :node-test

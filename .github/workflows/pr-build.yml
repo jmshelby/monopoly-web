@@ -36,4 +36,4 @@ jobs:
       run: npm test
 
     - name: Build ClojureScript
-      run: clojure -M -m shadow.cljs.devtools.cli compile app
+      run: clojure -M -m shadow.cljs.devtools.cli compile app worker
