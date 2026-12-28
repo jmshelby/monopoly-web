@@ -169,11 +169,15 @@
        (join-names (map (comp labels/property-label :property) txs))))
 
 (defn- left-mortgaged?
-  "Whether a property is mortgaged after these transactions, latest first."
-  [property txs]
-  (let [[{:keys [type to-player acquisition-style]} previous] (filter #(= property (:property %)) txs)]
+  "Whether a property is mortgaged after these transactions, latest first.
+  owner is who has it by then."
+  [property owner txs]
+  (let [[{:keys [type player to-player acquisition-style]} previous] (filter #(= property (:property %)) txs)]
     (case type
-      :mortgage-property true
+      ;; Workaround for a core issue: a property that a player mortgages while they're
+      ;; trading it away arrives without the mortgage.
+      ;; https://github.com/jmshelby/monopoly/issues/61
+      :mortgage-property (= owner player)
       :acquisition       (or (= [:mortgaged :pay-interest] acquisition-style)
                              (= [:mortgage-property to-player] ((juxt :type :player) previous)))
       false)))
@@ -188,7 +192,7 @@
            ;; Workaround for a core issue: a player can raise the money to lift a mortgage by
            ;; mortgaging the same property, which then stays mortgaged.
            ;; https://github.com/jmshelby/monopoly/issues/58
-           (left-mortgaged? property (cons tx earlier))
+           (left-mortgaged? property to-player (cons tx earlier))
            (str " and pays " fee " to the bank. It stays mortgaged, because " to-player
                 " mortgaged it again to raise the money")
            :else
@@ -208,15 +212,27 @@
                                  (when (= player (:to tx)) (:properties (:offering tx)))))
     nil))
 
+(defn- settling?
+  "Whether this transaction can come between a player being given mortgaged
+  properties and paying for them. In a trade, the other player may have to
+  pay first and go bankrupt, and then the bank auctions what they had."
+  [{:keys [type to]}]
+  (case type
+    (:acquisition :mortgage-property :sell-house)           true
+    (:auction-initiated :auction-completed :auction-passed) true
+    :bankruptcy                                             (= :bank to)
+    false))
+
 (defn- unpaid-mortgage-text
   "What a bankrupt player couldn't pay for a mortgaged property they had just
   been given, if that's the reason. earlier is the latest transaction first."
   [{:keys [player properties]} earlier]
-  (let [[since [given & before]] (split-with (comp #{:acquisition :mortgage-property :sell-house} :type) earlier)
+  (let [[since [given & before]] (split-with settling? earlier)
+        giver    (if (= player (:from given)) (:to given) (or (:from given) (:player given)))
         paid-for (set (map :property (filter #(= :acquisition (:type %)) since)))]
     (when-let [unpaid (first (filter #(and (contains? properties %)
                                            (not (paid-for %))
-                                           (left-mortgaged? % before))
+                                           (left-mortgaged? % giver before))
                                      (received given player)))]
       (let [{:keys [mortgage]} (get (util/board-prop->def defs/board) unpaid)
             label              (labels/property-label unpaid)]

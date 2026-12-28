@@ -293,7 +293,12 @@
         bankrupt    (fn [properties]
                       {:type :bankruptcy :player "A" :to :bank :cash 1
                        :properties (update-vals properties (fn [status] {:status status :house-count 0}))})
+        failed-roll {:type :roll :player "A" :roll [1 2]}
+        in-jail     [{:type :move :driver :incarceration :cause [:cell :go-to-jail] :player "A"
+                      :before-cell 30 :after-cell 10}
+                     failed-roll failed-roll]
         over-baltic "Leo goes bankrupt to the bank, unable to pay $3 interest on Baltic Ave's mortgage"
+        over-bail   "Leo goes bankrupt to the bank, unable to pay $50 bail after a third roll in jail without a double"
         ending      (fn [& txs] (last (apply texts txs)))]
     (testing "from a trade"
       (is (= over-baltic
@@ -321,13 +326,34 @@
                      (assoc (take-over :baltic-ave) :to-player "B" :from-player "C") give
                      (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})))))
     (testing "in jail, bail is the reason once everything received was paid for"
-      (let [failed-roll {:type :roll :player "A" :roll [1 2]}
-            in-jail     [{:type :move :driver :incarceration :cause [:cell :go-to-jail] :player "A"
-                          :before-cell 30 :after-cell 10}
-                         failed-roll failed-roll (mortgage :baltic-ave) give]
-            bankrupt    (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})]
-        (is (= over-baltic (apply ending (concat in-jail [bankrupt]))))
-        (is (str/includes? (apply ending (concat in-jail [(take-over :baltic-ave) bankrupt])) "$50 bail"))))
+      (let [given    (concat in-jail [(mortgage :baltic-ave) give])
+            bankrupt (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})]
+        (is (= over-baltic (apply ending (concat given [bankrupt]))))
+        (is (= over-bail (apply ending (concat given [(take-over :baltic-ave) bankrupt]))))))
+    (testing "in jail, bail isn't the reason when the same trade first bankrupted the other player"
+      (is (= over-baltic
+             (apply ending
+                    (concat in-jail
+                            [(mortgage :baltic-ave)
+                             (assoc-in give [:asking :properties] #{:park-place})
+                             {:type :bankruptcy :player "B" :to :bank :cash 1
+                              :properties {:park-place {:status :mortgaged} :vermont-ave {:status :paid}}}
+                             {:type :auction-initiated :property :park-place :bankrupted-by "B" :reason :bankruptcy}
+                             {:type :auction-completed :property :park-place :winner "C" :winning-bid 10}
+                             {:type :auction-initiated :property :vermont-ave :bankrupted-by "B" :reason :bankruptcy}
+                             {:type :auction-passed :property :vermont-ave :participants ["A" "C"]}
+                             (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})])))))
+    (testing "in jail, bail is the reason when the property came without the mortgage of an earlier owner"
+      ;; Nina raises money on Baltic Ave while giving it to Omar, who gives it to Leo
+      (is (= over-bail
+             (apply ending
+                    (concat in-jail
+                            [{:type :trade :status :accept :from "C" :to "B"
+                              :asking {:properties #{:park-place}} :offering {:properties #{:baltic-ave}}}
+                             (assoc (mortgage :baltic-ave) :player "C")
+                             (assoc (take-over :park-place) :to-player "C")
+                             give
+                             (bankrupt {:baltic-ave :paid :boardwalk :paid})])))))
     (testing "but not when everything received was paid for"
       (are [txs] (= "Leo goes bankrupt to the bank" (apply ending txs))
         [give (bankrupt {:baltic-ave :paid :boardwalk :paid})]
