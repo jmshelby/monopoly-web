@@ -1,20 +1,14 @@
 (ns jmshelby.monopoly-web.views.showdown
   "Showdown: many games between the same players, and who won them."
   (:require
-   [clojure.string :as str]
    [re-frame.core :as re-frame]
-   [reagent.core :as r]
-   [reagent.dom :as rdom]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
-   [jmshelby.monopoly-web.labels :refer [join-names number]]
+   [jmshelby.monopoly-web.labels :refer [number]]
    [jmshelby.monopoly-web.routes :as routes]
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.views.parts :as parts]
    [jmshelby.monopoly-web.views.setup :as setup]))
-
-(def ^:private number-word
-  {2 "two", 3 "three", 4 "four", 5 "five", 6 "six"})
 
 (defn- title
   "Takes the keyboard along when one part of the screen replaces another, and
@@ -116,28 +110,15 @@
                 (list* {:winner "a"} too-long others)
                 (list* {:winner "a"} {:had-exception true} others)]))))
 
-(defn- what-the-line-means
-  "What the line across the bars is, and who only luck separates."
-  [players results]
-  (let [share (results/even-share players results)
-        same  (->> (group-by (juxt :strategy :settings) players) vals (filter next))]
-    (str/join " " (concat (when (pos? share)
-                            [(str "The white line marks " (results/whole-percent share "<" ">") ", an even share "
-                                  (when-not (every? :winner results) "of the rest ")
-                                  "for " (number-word (count players)) " players.")])
-                          (for [group same]
-                            (str (join-names (map :name group))
-                                 " play the same way, so any gap between them is mostly luck."))))))
-
 (defn- possible-line-texts [players _]
-  (map #(what-the-line-means players %)
+  (map #(results/what-the-line-means players %)
        [(games-won-by "a") (games-won-by "a" nil)]))
 
 (defn- win-rates [{:keys [status players results total]}]
   (let [rows      (results/player-results players results)
         running?  (= :running status)
         no-winner (results/without-winner results)
-        line      (what-the-line-means players results)]
+        line      (results/what-the-line-means players results)]
     [:div.panel
      (when running?
        [steady :h2.steady possible-headlines players total (headline-so-far players results rows)])
@@ -168,33 +149,6 @@
        ^{:key label}
        [:div.panel [:b value] [:span.dim.sm label]])]))
 
-(defn- stop-button
-  "If the run ends by itself while the keyboard is here, the title gets it, as
-  this button goes away."
-  []
-  (r/create-class
-   {:display-name "stop-button"
-    :component-will-unmount
-    (fn [this]
-      (when (= js/document.activeElement (rdom/dom-node this))
-        (some-> (js/document.getElementById "showdown-title")
-                (.focus #js {:preventScroll true}))))
-    :reagent-render
-    (fn []
-      [button {} [::events/stop-run] "Stop"])}))
-
-(defn- progress [done total]
-  [:<>
-   [:div.bar {:role           "progressbar"
-              :aria-label     "Games done"
-              :aria-valuemin  0
-              :aria-valuemax  total
-              :aria-valuenow  done}
-    [:i {:style {:width (str (/ (* 100 done) total) "%")}}]]
-   [:p.dim (str (number done) " done")]
-   [:div.row
-    [stop-button]]])
-
 (defn- run-screen [{:keys [status players results stats total message] :as showdown}]
   (let [running? (= :running status)]
     [:div.wrap.col.results {:class (when running? "changing")}
@@ -208,7 +162,7 @@
          [button {} [::events/repeat-showdown] "Run it again"]
          [button {:class "quiet"} [::events/change-players] "Change players"]])]
      (when running?
-       [progress (count results) total])
+       [parts/progress (count results) total "showdown-title"])
      (when message
        [:p {:class (if (= :failed status) "warn" "dim"), :role "status"} message])
      (when (seq results)
@@ -218,7 +172,7 @@
         [parts/report @(re-frame/subscribe [::subs/showdown-report])]
         (when-not running?
           [:div.panel.row
-           [:p (str "Curious how a game between these " (number-word (count players)) " plays out?")]
+           [:p (str "Curious how a game between these " (results/number-word (count players)) " plays out?")]
            [:button {:type "button" :on-click #(re-frame/dispatch [::events/watch-showdown-players])}
             "Watch one game"]])])]))
 

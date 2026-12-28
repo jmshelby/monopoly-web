@@ -60,7 +60,7 @@
 
 (defn start! []
   (set! js/history.scrollRestoration "manual")
-  (doseq [event ["wheel" "touchstart" "pointerdown" "keydown"]]
+  (doseq [event ["wheel" "touchstart" "pointerdown" "keydown" "click"]]
     (js/window.addEventListener event #(reset! opened-at nil) #js {:capture true :passive true}))
   (js/window.addEventListener "pagehide" save!)
   ;; The last that's heard from a page in the background if the browser ends it

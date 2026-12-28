@@ -2,16 +2,21 @@
   "Pieces shared by the screens."
   (:require
    [re-frame.core :as re-frame]
+   [reagent.core :as r]
+   [reagent.dom :as rdom]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.labels :refer [number]]
    [jmshelby.monopoly-web.subs :as subs]))
 
 (defn seat-color
-  "The CSS color for a player's :color, or a neutral one without it."
+  "The CSS color for a player's :color, or a neutral one without it. :you is
+  the visitor's own player."
   [color]
-  (if color
-    (str "var(--p" color ")")
-    "var(--dim)"))
+  (case color
+    nil  "var(--dim)"
+    :you "var(--go)"
+    (str "var(--p" color ")")))
 
 (defn seat-dot [color]
   [:i.dot {:style {:background (seat-color color)}}])
@@ -76,6 +81,36 @@
                   :type     "button"
                   :on-click #(change-and-focus! event focus))
    label])
+
+(defn- stop-button
+  "If the run ends by itself while the keyboard is here, the title gets it, as
+  this button goes away."
+  [title-id]
+  (r/create-class
+   {:display-name "stop-button"
+    :component-will-unmount
+    (fn [this]
+      (when (= js/document.activeElement (rdom/dom-node this))
+        (some-> (js/document.getElementById title-id)
+                (.focus #js {:preventScroll true}))))
+    :reagent-render
+    (fn [title-id]
+      [button {} [::events/stop-run] title-id "Stop"])}))
+
+(defn progress
+  "How far a run is, and a button to stop it. title-id is the element that the
+  keyboard goes to when the run is over."
+  [done total title-id]
+  [:<>
+   [:div.bar {:role           "progressbar"
+              :aria-label     "Games done"
+              :aria-valuemin  0
+              :aria-valuemax  total
+              :aria-valuenow  done}
+    [:i {:style {:width (str (/ (* 100 done) total) "%")}}]]
+   [:p.dim (str (number done) " done")]
+   [:div.row
+    [stop-button title-id]]])
 
 (defn modified?
   "True for a click or key press with another key held down. Those are for the

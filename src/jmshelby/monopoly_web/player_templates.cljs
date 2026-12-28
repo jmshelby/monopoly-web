@@ -1,13 +1,13 @@
-(ns jmshelby.monopoly-web.player-templates)
+(ns jmshelby.monopoly-web.player-templates
+  "Code to start from in the Lab.")
 
-;; Load the steady player template as a string literal
-;; This preserves the exact formatting and readability of the original code
 (def steady-player-template
+  "The code that the Lab starts with: a player like the built-in Steady."
   "(ns my-custom-player
   (:require [clojure.set :as set]
             [jmshelby.monopoly.util :as util]))
 
-;; Right now, just the fn/methods that act as a player logic \\\"function\\\"
+;; Right now, just the fn/methods that act as a player logic \"function\"
 
 ;; Based on the built-in steady profile: buys everything,
 ;; builds as soon as it can, and makes simple monopoly trades
@@ -23,7 +23,7 @@
 
 (defn trade-side-value
   \"Given a game board, player, and resources from one
-  side of a trade proposal, return the total \\\"real\\\"
+  side of a trade proposal, return the total real
   value of all resources.\"
   [board player resources]
   (letfn [(prop-def [id]
@@ -39,7 +39,7 @@
                      ;; Each card is $50
                      ;; TODO - Need to lookup value based on card.retain/use
                      :cards (repeat (count resource) 50)
-                     ;; Each property current \\\"real\\\" value
+                     ;; Each property current \"real\" value
                      :properties
                      (map (fn [prop-name]
                             (let [prop       (prop-def prop-name)
@@ -155,12 +155,12 @@
   ;; Street Properties:
   ;; - If we own 50% or more of a street group (but not all),
   ;;   AND someone else owns a property of the same street...
-  ;;       -> Attempt to build offer for that \\\"target\\\" property
-  ;;           - From list of our \\\"undesirable\\\" properties, ordered
+  ;;       -> Attempt to build offer for that \"target\" property
+  ;;           - From list of our \"undesirable\" properties, ordered
   ;;             by current value (taking mortgaged into account),
   ;;             take enough props to reach a value that is more
-  ;;             than the face value of the \\\"target\\\" property.
-  ;;             - \\\"undesirable\\\" properties:
+  ;;             than the face value of the \"target\" property.
+  ;;             - \"undesirable\" properties:
   ;;               - utils
   ;;               - railroads
   ;;               - we own less than 50% of the street group
@@ -180,7 +180,7 @@
 
     (when target-prop
       (let [;; Get props we can offer
-            ;; _         (println (:id player) \\\": Going after prop: \\\" target-prop)
+            ;; _         (println (:id player) \": Going after prop: \" target-prop)
             sacrifice (find-proposable-properties
                        game-state player
                        (-> target-prop :def :price))]
@@ -368,5 +368,5 @@
            :property-name (-> unmortgage-candidates first :def :name)}
 
           ;; No other options, end turn
-          ;; TODO - soon, \\\"done\\\" might not be available in all cases
+          ;; TODO - soon, \"done\" might not be available in all cases
           :else {:action :done})))))")

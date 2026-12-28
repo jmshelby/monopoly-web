@@ -5,8 +5,7 @@
  :jvm-opts ["-Xmx1G"]
 
  :dev-http
- {8280 "resources/public"
-  8290 "target/browser-test"}
+ {8280 "resources/public"}
 
  :builds
  {:app
@@ -20,13 +19,7 @@
    :compiler-options
    {:warnings {:redef false}}
    :devtools
-   {:preloads [
-               re-frisk.preload]}
-   :dev
-   {:compiler-options
-    {:closure-defines
-     { 
-      re-com.config/root-url-for-compiler-output "http://localhost:8290/js/compiled/app/cljs-runtime/"}}}}
+   {:preloads [re-frisk.preload]}}
 
   :worker
   {:target     :browser

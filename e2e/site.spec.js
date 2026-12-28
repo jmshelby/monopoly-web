@@ -99,7 +99,7 @@ test('a new screen starts at its top', async ({page}) => {
   await page.getByRole('link', {name: 'Open the Player Lab'}).scrollIntoViewIfNeeded()
   expect(await scrolled(page)).toBeGreaterThan(0)
   await page.getByRole('link', {name: 'Open the Player Lab'}).click()
-  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   await expect.poll(() => scrolled(page)).toBe(0)
   // The keyboard and screen readers carry on from there too
   await expect(page.locator('main')).toBeFocused()
@@ -178,7 +178,7 @@ test('every address keeps its own place, also when two show the same screen', as
     await expect.poll(() => scrolled(page), address).toBe(100)
 
     await navItem(page, 'Lab').click()
-    await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+    await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
     await expect.poll(() => scrolled(page), address).toBe(0)
     await page.goBack()
     await expect(heading).toBeVisible()
@@ -199,7 +199,7 @@ test('going back again right away returns to the right places', async ({page}) =
   await expect.poll(() => scrolled(page)).toBe(0)
   await scrollTo(page, 90)
   await navItem(page, 'Lab').click()
-  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   // The second step comes before, while or after the first one is drawn
   for (let wait = 0; wait < 24; wait += 2) {
     await page.evaluate(wait => {
@@ -212,7 +212,7 @@ test('going back again right away returns to the right places', async ({page}) =
     await expect(page.getByRole('heading', {name: 'Who’s at the table?'})).toBeVisible()
     await expect.poll(() => scrolled(page), `after ${wait} ms`).toBe(90)
     await page.goForward()
-    await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+    await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   }
 })
 
@@ -331,7 +331,7 @@ test('old links still work', async ({page}) => {
     ['/setup', 'Showdown', 'Set up a showdown'],
     ['/bulk-sim', 'Showdown', 'Set up a showdown'],
     ['/single-game', 'Watch', 'Who’s at the table?'],
-    ['/player-lab', 'Lab', 'Player Logic Editor']]) {
+    ['/player-lab', 'Lab', 'Player Lab']]) {
     await page.goto(address)
     await expect(page.getByRole('heading', {name: heading})).toBeVisible()
     await expectCurrent(page, item)
@@ -436,9 +436,9 @@ test('everything still fits with text twice as large', async ({page}) => {
 
 test('the bars stay in view on a phone, with the whole screen between them', async ({page}) => {
   await page.setViewportSize({width: 390, height: 700})
-  for (const address of ['/', '/showdown', '/lab']) {
+  for (const address of ['/', '/showdown']) {
     await page.goto(address)
-    await expect(page.locator('main :is(h1, h3)').first()).toBeVisible()
+    await expect(heading(page)).toBeVisible()
     const top = await page.getByRole('banner').boundingBox()
     const bottom = await page.getByRole('navigation').boundingBox()
     expect(top.y, address).toBe(0)
@@ -537,17 +537,6 @@ test('nothing moves by itself for visitors who prefer that', async ({page}) => {
     await expect(page.locator('main a, main button').first()).toBeVisible()
     expect(await page.locator('body *').evaluateAll(all =>
       all.filter(e => parseFloat(getComputedStyle(e).transitionDuration)).map(e => e.outerHTML))).toEqual([])
-  }
-})
-
-test('buttons on the old Lab keep their old look', async ({page, isMobile}) => {
-  await page.goto('/lab')
-  const button = page.getByRole('button', {name: 'Back'})
-  await expect(button).toHaveCSS('border-radius', '0px')
-  await expect(button).toHaveCSS('line-height', 'normal')
-  if (!isMobile) {
-    await button.hover()
-    await expect(button).toHaveCSS('background-color', 'rgb(74, 74, 90)')
   }
 })
 
@@ -1104,7 +1093,7 @@ test('a game plays by itself, and pauses', async ({page}) => {
   await expect.poll(() => turn(page), {timeout: 3000}).toBeGreaterThan(paused + 10)
   // Leaving pauses it, and it's still there afterwards
   await navItem(page, 'Lab').click()
-  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   await navItem(page, 'Watch').click()
   await expect(button(page, 'Play')).toBeVisible()
   const left = await turn(page)
@@ -1290,7 +1279,7 @@ test('a game can be stopped or left before it is ready', async ({page}) => {
   // It gets ready while the visitor is elsewhere, and waits for them
   await button(page, 'Watch the game').click()
   await navItem(page, 'Lab').click()
-  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   await expect.poll(() => page.workers().length, {timeout: 60000}).toBe(0)
   await navItem(page, 'Watch').click()
   await gameReady(page)
@@ -1358,7 +1347,7 @@ test('going back to a game returns to the same place', async ({page}) => {
   await scrollTo(page, 250)
   expect(await scrolled(page)).toBe(250)
   await navItem(page, 'Lab').click()
-  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Player Lab'})).toBeVisible()
   await page.goBack()
   await expect(button(page, 'Play')).toBeVisible()
   expect(await scrolled(page)).toBe(250)
@@ -1495,15 +1484,124 @@ test('Watch can be used with a keyboard', async ({page, isMobile}) => {
   await expect(focused.locator('span').first()).toHaveText(String(chosen))
 })
 
-// ======= The old Lab =========================
+// ======= Lab =================================
 
-test('the old Lab still runs code', async ({page}) => {
+const editor = page => page.getByRole('textbox', {name: 'Player code'})
+const gamesBox = page => page.getByLabel('Games', {exact: true})
+const labTitle = page => page.locator('#lab-title')
+
+// Like a paste, which the editor takes as it is
+const setCode = async (page, code) => {
+  await editor(page).focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  await editor(page).evaluate((element, code) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', code)
+    element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}))
+  }, code)
+}
+
+const runLab = async (page, games) => {
+  await gamesBox(page).fill(String(games))
+  await button(page, 'Run').click()
+}
+
+test('the starter player runs in the Lab', async ({page, isMobile}) => {
   await page.goto('/lab')
-  await page.getByLabel('Games:').fill('2')
-  await page.getByRole('button', {name: 'Run Simulation'}).click()
-  await expect(page.getByText(/Win Rate: \d \/ 2/)).toBeVisible({timeout: 60000})
-  await expect(page.getByRole('button', {name: 'Run Simulation'})).toBeVisible()
+  await expect(gamesBox(page)).toHaveValue('100')
+  await expect(page.getByText("Your code starts fresh every 50 games, so it can't remember anything for longer than that.")).toBeVisible()
+  await runLab(page, 5)
+  await expect(button(page, 'Run')).toBeEnabled({timeout: 60000})
+  await expect(page.getByRole('heading', {name: /^Your player won \d+% of the games$/})).toBeVisible()
+  await expect(page.locator('.side dl').first()).toHaveText(/^Wins\d of 5 \(\d+%\)An even share\d+%Compared with that\d\.\d\dx$/)
+  await expect(page.getByText(/an even share$|a bit better$|but not better$/).first()).toBeVisible()
+  await expect(bars(page)).toHaveCount(4)
+  await expect(bars(page).filter({hasText: 'YouYour player'})).toHaveCount(1)
+  await expect(page.getByText('More numbers')).toBeVisible()
+  await openSections(page)
   await noSideScroll(page)
-  await page.getByRole('button', {name: 'Back'}).click()
-  await expect(homeHeading(page)).toBeVisible()
+  if (!isMobile) {
+    // Everything is in view at once, and the page has nothing to scroll
+    await expect(editor(page)).toBeVisible()
+    await expect(page.getByLabel('Name of opponent 3')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0)
+  }
+})
+
+test('the Lab says what is wrong with the number of games', async ({page}) => {
+  await page.goto('/lab')
+  await gamesBox(page).fill('')
+  await expect(page.getByText('Enter a number from 1 to 750')).toBeVisible()
+  await expect(button(page, 'Run')).toBeDisabled()
+  await gamesBox(page).fill('750')
+  await expect(page.getByText('Big runs can take 10 minutes or more, and longer on a phone.')).toBeVisible()
+  await expect(button(page, 'Run')).toBeEnabled()
+})
+
+test('the Lab says what is wrong with the code', async ({page, isMobile}) => {
+  await page.goto('/lab')
+  await setCode(page, '(ns me)\n\n(defn decide [a b c d]\n  {:action :done}\n')
+  await runLab(page, 1)
+  await expect(page.getByText(/EOF while reading.* \(line 3\)$/)).toBeVisible({timeout: 60000})
+
+  if (isMobile) await tab(page, 'Code').click()
+  await setCode(page, '(defn decide [a b c d]\n  (throw (js/Error. "boom")))')
+  await runLab(page, 2)
+  await expect(page.getByText('An error ended 2 games: boom (line 2)')).toBeVisible({timeout: 60000})
+})
+
+test('code that never ends can be stopped', async ({page}) => {
+  await page.goto('/lab')
+  await setCode(page, '(defn decide [a b c d] (loop [] (recur)))')
+  await runLab(page, 1)
+  await expect(labTitle(page)).toHaveText('Running 1 game')
+  await expect(labTitle(page)).toBeFocused()
+  await gamesBox(page).fill('2')
+  await button(page, 'Stop').click()
+  await expect(page.getByText('Stopped before the first game finished.')).toBeVisible()
+  await expect(button(page, 'Run')).toBeEnabled()
+})
+
+test('code in the Lab is kept, until the visitor wants the starter player back', async ({page}) => {
+  await page.goto('/lab')
+  await setCode(page, ';; mine\n(def x 1)')
+  // Right away, which is sooner than it's saved while typing
+  await page.reload()
+  await expect(editor(page)).toHaveText(/^;; mine/)
+  await setCode(page, ';; newer')
+  await navItem(page, 'Watch').click()
+  await navItem(page, 'Lab').click()
+  await expect(editor(page)).toHaveText(/^;; newer/)
+
+  page.once('dialog', dialog => dialog.dismiss())
+  await button(page, 'Reset to the starter player').click()
+  await expect(editor(page)).toHaveText(/^;; newer/)
+  page.once('dialog', dialog => dialog.accept())
+  await button(page, 'Reset to the starter player').click()
+  await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
+  await page.reload()
+  await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
+})
+
+test('the Lab has tabs on a phone, and the editor survives them', async ({page, isMobile}) => {
+  test.skip(!isMobile, 'Wide screens show everything at once')
+  await page.goto('/lab')
+  await editor(page).focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('one')
+  await openTab(page, 'Opponents')
+  await expect(editor(page)).not.toBeVisible()
+  await expect(button(page, 'Run')).toBeInViewport({ratio: 1})
+  await page.getByLabel('Name of opponent 1').fill('Bo')
+  await strategies(page).first().selectOption({index: 0})
+  await openTab(page, 'Code')
+  await expect(editor(page)).toHaveText('one')
+  await editor(page).focus()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
+  await runLab(page, 1)
+  await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'true')
+  await expect(bars(page).filter({hasText: 'Bo'})).toBeVisible({timeout: 60000})
+  await expect(button(page, 'Run')).toBeInViewport({ratio: 1})
+  await noSideScroll(page)
 })

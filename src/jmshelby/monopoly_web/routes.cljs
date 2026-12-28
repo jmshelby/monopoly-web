@@ -49,12 +49,7 @@
 (defn start! []
   (pushy/start! @history))
 
-(defn- current-route
-  "The route for the name the old Lab uses for home."
-  [route]
-  (if (= :battle-opoly route) :home route))
-
 (defn go!
   "Moves to the screen for a route."
   [route]
-  (pushy/set-token! @history (url-for (current-route route))))
+  (pushy/set-token! @history (url-for route)))

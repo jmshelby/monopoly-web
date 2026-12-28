@@ -52,7 +52,7 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; background: var(--bg); }
 body { color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
-h1, h2, h3 { font-family: var(--heading); font-weight: 600; line-height: 1.1; margin: 0; }
+h1, h2, h3 { font-family: var(--heading); font-weight: 600; line-height: 1.1; margin: 0; overflow-wrap: break-word; }
 h1 { font-size: 34px; }
 h2 { font-size: 22px; }
 h3 { font-size: 18px; }
@@ -76,7 +76,7 @@ button:is(:disabled, [aria-disabled=true]) { opacity: .5; cursor: default; }
 .quiet { background: none; border: 1px solid var(--line); }
 /* Not on touch screens, where it would stay after a tap */
 @media (hover: hover) {
-  :is(button, .button):not(:disabled, [aria-disabled=true], [aria-pressed=true], .old *):hover { background: var(--line); }
+  :is(button, .button):not(:disabled, [aria-disabled=true], [aria-pressed=true]):hover { background: var(--line); }
   .go:not(:disabled):hover { background: #7be0a6; }
 }
 select, input[type=number] {
@@ -122,6 +122,16 @@ header {
   /* When a phone is turned, Chrome keeps what's at the very top of the window in
      place. This makes that the text under the bar, instead of the bar itself. */
   clip-path: inset(.1px 0 0);
+}
+/* What's under the bar would show through that as a faint line on sharp screens */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 1px;
+  background: var(--bg);
+  pointer-events: none;
 }
 header a {
   display: inline-flex;
@@ -459,20 +469,38 @@ h2.steady { margin-bottom: 8px; }
 
 /* ======= Lab =============================== */
 
+/* Fills the window, and scrolls inside. That keeps Run in view. */
 .lab {
   display: flex;
   flex-direction: column;
   height: calc(100vh - var(--top) - var(--bottom));
   height: calc(100dvh - var(--top) - var(--bottom));
+  min-height: 340px;
 }
 .labbar { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
-.labbar h2 { flex: 1; }
+.labbar h1 { flex: 1; font-size: 22px; }
 .labbar label { display: flex; align-items: center; gap: 8px; }
 .labbar input { width: 92px; }
+/* Doesn't move the rest when it changes to Running */
+.labbar .go { min-width: 104px; }
 .labtabs { display: none; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; }
+.code { display: flex; flex-direction: column; min-height: 0; }
+.code .row { flex: none; padding: 10px 20px; border-top: 1px solid var(--line); }
+.code .row p { flex: 1 1 260px; }
+.editor { flex: 1; min-height: 0; }
+.editor .cm-editor { height: 100%; font-size: 14px; }
+.editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.6; }
+.split .editor :is(.cm-editor, .cm-gutters) { background: #081310; }
+.editor .cm-focused { outline: 3px solid var(--mint); outline-offset: -3px; }
 .side { overflow: auto; padding: 20px; border-left: 1px solid var(--line); }
-.opp { display: grid; gap: 8px; }
+.side h2:focus { outline: none; }
+.side .seats { grid-template-columns: minmax(0, 1fr); }
+.opponents { margin-bottom: 28px; }
+/* Opponents can't be removed, so the room for that button goes to what's before it */
+@media (min-width: 961px) { .side .seat > select { grid-column: 3 / 5; } }
+@media (max-width: 960px) { .side .nm { grid-column: 2 / 5; } }
+.side .panel p { margin-top: 4px; }
 
 /* ======= Between a phone and a desktop ===== */
 
@@ -532,15 +560,27 @@ h2.steady { margin-bottom: 8px; }
   .stand { grid-template-columns: 14px 122px 1fr 7.5ch; }
   .list { height: 320px; }
 
-  .labbar { padding: 8px 16px; }
-  .labbar h2 { display: none; }
-  .labbar label, .labbar .go { flex: 1; }
-  .labtabs { display: flex; flex: none; padding: 0 8px; }
-  .labtabs button { flex: 1; }
-  .split { display: block; overflow: auto; }
-  .split > * { display: none; }
-  .split .on { display: block; height: 100%; border: 0; }
-  .side { padding: 16px; }
+  .labbar { flex-wrap: wrap; padding: 8px 16px; }
+  /* Only for screen readers */
+  .labbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .labbar p { order: 1; flex: 1 0 100%; }
+  /* With larger text, they go under each other, and the tabs scroll sideways */
+  .labbar label { flex: 1 0 auto; }
+  .labbar .go { flex: 1 0 9em; }
+  .labtabs { display: flex; flex: none; padding: 0 8px; overflow-x: auto; }
+  .labtabs button { flex: 1 0 auto; outline-offset: -3px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .lab :is(.side, [role=tabpanel]):not(.on) { display: none; }
+  .side { padding: 16px; border: 0; }
+  .opponents { margin: 0; }
+  .code .row { padding: 8px 16px; }
+  /* Or iPhones zoom in on it */
+  .editor .cm-editor { font-size: 16px; }
+}
+
+/* Larger text can need more room than there is. Then the bars scroll sideways, and not the page. */
+@media (max-width: 349px) {
+  header, nav { overflow-x: auto; }
 }
 
 /* Wider than this, the board is better beside its text than filling the window. */
@@ -558,6 +598,8 @@ h2.steady { margin-bottom: 8px; }
   .act { position: static; }
 }
 @media (max-height: 500px) and (orientation: landscape) and (max-width: 440px) {
+  /* Both bars together */
+  :root { --top: 92px; }
   #app { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
   header { height: 44px; border: 0; }
   nav { height: 48px; padding: 0 4px; }

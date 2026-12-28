@@ -1,6 +1,7 @@
 (ns jmshelby.monopoly-web.subs
   (:require
    [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.table :as table]))
 
@@ -26,15 +27,18 @@
  (fn [db _]
    (:name-drafts db)))
 
+(defn- name-errors [table drafts]
+  (into {} (for [[id text] drafts
+                 :let [error (table/name-error table id text)]
+                 :when error]
+             [id error])))
+
 (re-frame/reg-sub
  ::name-errors
  :<- [::table]
  :<- [::name-drafts]
  (fn [[table drafts] _]
-   (into {} (for [[id text] drafts
-                  :let [error (table/name-error table id text)]
-                  :when error]
-              [id error]))))
+   (name-errors table drafts)))
 
 (re-frame/reg-sub
  ::can-run?
@@ -50,6 +54,9 @@
  (fn [db _]
    (get-in db [:run :owner])))
 
+(defn- report [{:keys [status stats results players]} _]
+  (results/report stats results players {:running? (= :running status)}))
+
 ;; ======= Showdown ============================
 
 (re-frame/reg-sub
@@ -60,8 +67,7 @@
 (re-frame/reg-sub
  ::showdown-report
  :<- [::showdown]
- (fn [{:keys [status stats results players]} _]
-   (results/report stats results players {:running? (= :running status)})))
+ report)
 
 ;; ======= Watch ===============================
 
@@ -82,56 +88,20 @@
  (fn [recording _]
    (filterv :moment (:log recording))))
 
-;; ======= For the old screens =================
-
-;; UI state subscriptions
-(re-frame/reg-sub
- ::loading?
- (fn [db _]
-   (:loading? db)))
+;; ======= Lab =================================
 
 (re-frame/reg-sub
- ::error-message
+ ::lab
  (fn [db _]
-   (:error-message db)))
-
-;; Player Lab subscriptions
-(re-frame/reg-sub
- ::player-lab-code
- (fn [db _]
-   (get-in db [:player-lab :code])))
+   (:lab db)))
 
 (re-frame/reg-sub
- ::player-lab-running?
- (fn [db _]
-   (get-in db [:player-lab :running?])))
+ ::opponent-errors
+ :<- [::lab]
+ (fn [{:keys [opponents name-drafts]} _]
+   (name-errors (into [events/you] opponents) name-drafts)))
 
 (re-frame/reg-sub
- ::player-lab-progress
- (fn [db _]
-   (get-in db [:player-lab :progress])))
-
-(re-frame/reg-sub
- ::player-lab-total
- (fn [db _]
-   (get-in db [:player-lab :total-games])))
-
-(re-frame/reg-sub
- ::player-lab-results
- (fn [db _]
-   (get-in db [:player-lab :results])))
-
-(re-frame/reg-sub
- ::player-lab-stats
- (fn [db _]
-   (get-in db [:player-lab :stats])))
-
-(re-frame/reg-sub
- ::player-lab-num-games
- (fn [db _]
-   (get-in db [:player-lab :num-games])))
-
-(re-frame/reg-sub
- ::lab-opponents
- (fn [db _]
-   (get-in db [:player-lab :opponents])))
+ ::lab-report
+ :<- [::lab]
+ report)

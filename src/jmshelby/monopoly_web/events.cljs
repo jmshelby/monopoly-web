@@ -3,17 +3,12 @@
    [clojure.string :as str]
    [re-frame.core :as re-frame]
    [jmshelby.monopoly.rng :as rng]
-   [jmshelby.monopoly.simulation :as core-sim]
    [jmshelby.monopoly.util.time :as time]
    [jmshelby.monopoly-web.db :as db]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.labels :refer [counted]]
+   [jmshelby.monopoly-web.player-templates :as templates]
    [jmshelby.monopoly-web.table :as table]))
-
-(re-frame/reg-event-fx
- ::navigate
- (fn [_ [_ route]]
-   {:navigate route}))
 
 ;; ======= Playing a watched game ==============
 
@@ -43,7 +38,7 @@
      (cond-> {:db db}
        (and (not= :watch route)
             (get-in db [:watch :playing?])) (merge (pause db))
-       (#{:showdown :watch} route)          (assoc :run/prepare nil)))))
+       (#{:showdown :watch :lab} route)     (assoc :run/prepare nil)))))
 
 (re-frame/reg-event-fx
  ::page-hidden
@@ -67,11 +62,27 @@
   "Where the browser keeps the table between visits."
   "table")
 
+(def code-key
+  "Where the browser keeps the Lab's code between visits."
+  "lab-code")
+
+(def you
+  "The visitor's own player in the Lab."
+  {:id "you" :name "You" :color :you :strategy :custom})
+
+(defn- new-opponents []
+  (subvec (nth (iterate table/add-player [you]) 3) 1))
+
 (re-frame/reg-event-fx
  ::initialize-db
- (fn [_ [_ saved]]
+ (fn [_ [_ saved saved-code]]
    (let [table (table/restore saved)]
-     (cond-> {:db (assoc db/default-db :table table)}
+     (cond-> {:db (-> (assoc db/default-db :table table)
+                      (update :lab assoc
+                              :opponents (new-opponents)
+                              :code      (if (string? saved-code)
+                                           saved-code
+                                           templates/steady-player-template)))}
        ;; Even if the visitor never changes it, they get the same players next time
        (not= table saved) (assoc :storage/write [table-key table])))))
 
@@ -97,6 +108,20 @@
     {:db            db
      :storage/write [table-key (:table db)]}))
 
+(defn- lab-players [db]
+  (into [you] (get-in db [:lab :opponents])))
+
+(defn- change-opponents
+  "players are the opponents after you, so that none of them can get your name."
+  [db players]
+  (update db :lab
+          (fn [{:keys [name-drafts] :as lab}]
+            (let [{:keys [table name-drafts]} (use-names {:table players :name-drafts name-drafts})]
+              (assoc lab :opponents (subvec table 1) :name-drafts name-drafts)))))
+
+(defn- opponent? [db id]
+  (some #(= id (:id %)) (get-in db [:lab :opponents])))
+
 (defn- reg-table-event
   "An event that changes the table with f, which gets the table and then
   whatever comes with the event."
@@ -108,18 +133,32 @@
 
 (reg-table-event ::table-add-player table/add-player)
 (reg-table-event ::table-remove-player table/remove-player)
-(reg-table-event ::table-set-strategy table/set-strategy)
-(reg-table-event ::table-set-setting table/set-setting)
 (reg-table-event ::table-move table/move)
 (reg-table-event ::table-shuffle-strategies table/shuffle-strategies)
+
+(defn- reg-player-event
+  "Like reg-table-event, for a player who can also be an opponent in the Lab."
+  [id f]
+  (re-frame/reg-event-fx
+   id
+   (fn [{:keys [db]} [_ player-id & args]]
+     (if (opponent? db player-id)
+       {:db (change-opponents db (apply f (lab-players db) player-id args))}
+       (change-table db (apply f (:table db) player-id args))))))
+
+(reg-player-event ::table-set-strategy table/set-strategy)
+(reg-player-event ::table-set-setting table/set-setting)
 
 ;; Half a name isn't used yet: it could be someone else's
 (re-frame/reg-event-db
  ::type-name
  (fn [db [_ id text]]
-   (assoc-in db [:name-drafts id] text)))
+   (assoc-in db (if (opponent? db id) [:lab :name-drafts id] [:name-drafts id]) text)))
 
-(reg-table-event ::use-names identity)
+(re-frame/reg-event-fx
+ ::use-names
+ (fn [{:keys [db]} _]
+   (change-table (change-opponents db (lab-players db)) (:table db))))
 
 ;; ======= Runs ================================
 
@@ -142,10 +181,14 @@
                       (or message "The run stopped because of an error.")))
     watch))
 
-(defn- end-run [db status message reload?]
+(defn- end-run [db {:keys [status message line reload?]}]
   (-> (if (= :watch (get-in db [:run :owner]))
         (update db :watch end-loading status message reload?)
-        (update db (get-in db [:run :owner]) assoc :status status :message message))
+        (update db (get-in db [:run :owner]) assoc
+                :status  status
+                :message message
+                :line    line
+                :reload? reload?))
       (assoc :run nil)))
 
 (defn start-run
@@ -155,7 +198,9 @@
   [db owner job]
   (let [run-id (str (random-uuid))]
     {:db        (assoc (cond-> db
-                         (:run db) (end-run :stopped (stopped-message db " because another run started") false))
+                         (:run db) (end-run {:status  :stopped
+                                             :message (stopped-message db " because another run started")
+                                             :reload? false}))
                        :run {:id run-id :owner owner})
      :run/start {:run-id run-id :job job}}))
 
@@ -187,15 +232,14 @@
 
 (re-frame/reg-event-db
  ::run-ended
- (fn [db [_ run-id {:keys [status message reload?]}]]
+ (fn [db [_ run-id {:keys [status message] :as end}]]
    (if (current-run? db run-id)
-     (end-run db status (case status
-                          :done    nil
-                          :stopped (stopped-message db "")
-                          :failed  (if (str/blank? message)
-                                     "The run stopped because of an error."
-                                     message))
-              reload?)
+     (end-run db (assoc end :message (case status
+                                       :done    nil
+                                       :stopped (stopped-message db "")
+                                       :failed  (if (str/blank? message)
+                                                  "The run stopped because of an error."
+                                                  message))))
      db)))
 
 ;; Ends in ::run-ended, after the last results
@@ -203,6 +247,25 @@
  ::stop-run
  (fn [_ _]
    {:run/stop nil}))
+
+(defn- start-games
+  "Starts many games for a screen. code is what the visitor's own player goes
+  by, if there is one."
+  [db owner players games code]
+  (update-in (start-run db owner (cond-> {:kind    :games
+                                          :players players
+                                          :seeds   (vec (repeatedly games rng/new-seed))}
+                                   code (assoc :code code)))
+             [:db owner] assoc
+             :status     :running
+             :players    players
+             :results    []
+             :stats      nil
+             :total      games
+             :message    nil
+             :line       nil
+             :reload?    false
+             :started-at (time/now)))
 
 ;; ======= Showdown ============================
 
@@ -212,19 +275,8 @@
    (assoc-in db [:showdown :games] games)))
 
 (defn- start-showdown [db players]
-  (let [games (get-in db [:showdown :games])]
-    (update-in (start-run db :showdown {:kind    :games
-                                        :players players
-                                        :seeds   (vec (repeatedly games rng/new-seed))})
-               [:db :showdown] assoc
-               :setting-up? false
-               :status      :running
-               :players     players
-               :results     []
-               :stats       nil
-               :total       games
-               :message     nil
-               :started-at  (time/now))))
+  (assoc-in (start-games db :showdown players (get-in db [:showdown :games]) nil)
+            [:db :showdown :setting-up?] false))
 
 (re-frame/reg-event-fx
  ::start-showdown
@@ -346,110 +398,40 @@
    (update db :watch (fn [{:keys [frame log-frame] :as watch}]
                        (assoc watch :log-frame (when reading? (or log-frame frame)))))))
 
-;; ======= For the old screens =================
-
-;; UI state events
-(re-frame/reg-event-db
- ::set-loading
- (fn [db [_ loading?]]
-   (assoc db :loading? loading?)))
-
-(re-frame/reg-event-db
- ::set-error
- (fn [db [_ error-message]]
-   (assoc db :error-message error-message)))
-
-;; Player Lab events
-(re-frame/reg-event-db
- ::set-player-lab-code
- (fn [db [_ code]]
-   (assoc-in db [:player-lab :code] code)))
-
-(re-frame/reg-event-db
- ::set-player-lab-num-games
- (fn [db [_ num-games]]
-   (assoc-in db [:player-lab :num-games] num-games)))
-
-(re-frame/reg-event-db
- ::set-lab-opponent
- (fn [db [_ idx profile]]
-   (assoc-in db [:player-lab :opponents idx] profile)))
+;; ======= Lab =================================
 
 (re-frame/reg-event-fx
- ::run-player-lab-simulation
+ ::set-code
  (fn [{:keys [db]} [_ code]]
-   (let [num-games (get-in db [:player-lab :num-games] 300)  ;; Get from db, default to 300
-         opponents (get-in db [:player-lab :opponents] [:steady :steady :steady])]
-
-     ;; Store the code and start simulation with custom player code
-     {;; Reset the various status attributes
-      :db (-> db
-              (assoc-in [:player-lab :code] code)
-              (assoc-in [:player-lab :start-time] (time/now))
-              (assoc-in [:player-lab :running?] true)
-              (assoc-in [:player-lab :progress] 0)
-              (assoc-in [:player-lab :total-games] num-games)
-              (assoc-in [:player-lab :results] []))
-      ;; Use custom player simulation with evaluated code
-      :monopoly/custom-player-simulation {:num-games num-games
-                                          :opponents opponents
-                                          :player-code code
-                                          :started-event ::player-lab-started
-                                          :completion-event ::player-lab-game-finished}})))
+   {:db            (assoc-in db [:lab :code] code)
+    :storage/write [code-key code]}))
 
 (re-frame/reg-event-db
- ::set-player-lab-running
- (fn [db [_ running?]]
-   (assoc-in db [:player-lab :running?] running?)))
+ ::set-lab-games
+ (fn [db [_ text]]
+   (assoc-in db [:lab :games] text)))
 
 (re-frame/reg-event-db
- ::player-lab-started
- (fn [db [_]]
-   ;; Just return db - we don't need the output channel anymore
-   db))
+ ::set-lab-tab
+ (fn [db [_ tab]]
+   (assoc-in db [:lab :tab] tab)))
 
-(defn calculate-custom-player-stats
-  "Calculate statistics specific to custom player performance"
-  [results]
-  (let [player-count (or (some-> results first :seat-profiles count) 4)
-        expected (/ 100.0 player-count)
-        games-with-custom-player (->> results (filter :custom-player-id))
-        custom-player-wins (->> games-with-custom-player (filter :custom-player-won))
-        total-custom-games (count games-with-custom-player)
-        custom-win-count (count custom-player-wins)
-        custom-win-percentage (if (> total-custom-games 0)
-                                (* 100.0 (/ custom-win-count total-custom-games))
-                                0.0)]
-    {:custom-player-games total-custom-games
-     :custom-player-wins custom-win-count
-     :custom-player-win-percentage custom-win-percentage
-     :custom-player-player-count player-count
-     :custom-player-expected-percentage expected
-     :custom-player-performance-ratio (/ custom-win-percentage expected)}))
+(defn parse-games
+  "The number of games that was typed for the Lab, or nil if it can't be used."
+  [text]
+  (when-let [digits (re-matches #"\d+" (str/trim text))]
+    (let [games (js/parseInt digits)]
+      (when (<= 1 games 750)
+        games))))
 
 (re-frame/reg-event-fx
- ::player-lab-game-finished
- (fn [{:keys [db]} [_ game]]
-   (let [start-time (get-in db [:player-lab :start-time])
-         duration-ms (time/elapsed-ms start-time
-                                      (time/now))
-         total-games (get-in db [:player-lab :total-games])
-         prev-results (get-in db [:player-lab :results])
-         new-results (conj prev-results game)
-         general-stats (core-sim/calculate-statistics new-results
-                                                      (count new-results)
-                                                      duration-ms)
-         custom-stats (calculate-custom-player-stats new-results)
-         new-stats (merge general-stats custom-stats)
-         more-games? (not= total-games (count new-results))]
-
-     ;; Update db with new results
-     ;; Note: Custom player simulation handles its own game continuation
-     {:db (-> db
-             ;; Recalc new stats with this additional game
-              (assoc-in [:player-lab :stats] new-stats)
-             ;; Keep that game's results
-              (assoc-in [:player-lab :results] new-results)
-             ;; Update progress counter
-              (assoc-in [:player-lab :progress] (count new-results))
-              (assoc-in [:player-lab :running?] more-games?))})))
+ ::run-lab
+ (fn [{:keys [db]} _]
+   ;; The box of the last name may not have been left
+   (let [db (change-opponents db (lab-players db))
+         {:keys [code games name-drafts]} (:lab db)
+         games (parse-games games)]
+     (if (and games (empty? name-drafts))
+       (assoc-in (start-games db :lab (lab-players db) games code)
+                 [:db :lab :tab] :results)
+       {:db db}))))

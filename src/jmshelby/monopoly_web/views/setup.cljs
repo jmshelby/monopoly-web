@@ -1,6 +1,7 @@
 (ns jmshelby.monopoly-web.views.setup
   "The cards for choosing who plays, shared by Showdown and Watch."
   (:require
+   [clojure.string :as str]
    [re-frame.core :as re-frame]
    [reagent.core :as r]
    [jmshelby.monopoly-web.events :as events]
@@ -87,7 +88,8 @@
      (button "later" 1 (str "Move " name " later") "↓" last? "earlier")]))
 
 (defn- player-card
-  [{:keys [player position table name-draft name-error ordered?]}]
+  "With :opponent?, it's one of those in the Lab, where the card is smaller."
+  [{:keys [player position table name-draft name-error ordered? opponent?]}]
   (let [{:keys [id name color strategy]} player
         {:keys [difficulty description settings]} (strategies/entry strategy)
         neighbors  (concat (drop (inc position) table) (reverse (take position table)))]
@@ -100,15 +102,18 @@
                 :on-leave         #(re-frame/dispatch [::events/use-names])
                 :auto-complete    "off"
                 :spell-check      false
-                :aria-label       (str "Name of player " (inc position))
+                :aria-label       (str "Name of " (if opponent? "opponent " "player ") (inc position))
                 :aria-invalid     (some? name-error)
                 :aria-describedby (when name-error (element-id "name-error" player))}]
      [:select {:value      (clojure.core/name strategy)
                :aria-label (str "How " name " plays")
                :on-change  #(re-frame/dispatch [::events/table-set-strategy id (keyword (typed-value %))])}
-      (for [{:keys [id label]} (strategies/entries)]
-        ^{:key id} [:option {:value (clojure.core/name id)} label])]
-     (when (> (count table) table/min-players)
+      (for [{:keys [id label difficulty]} (strategies/entries)]
+        ^{:key id} [:option {:value (clojure.core/name id)}
+                    (if opponent?
+                      (str label " (" (str/lower-case (how-tough difficulty)) ")")
+                      label)])]
+     (when (and (not opponent?) (> (count table) table/min-players))
        [:button.x {:type       "button"
                    :id         (element-id "remove" player)
                    :aria-label (str "Remove " name)
@@ -116,10 +121,12 @@
                                        (concat (map (partial element-id "remove") neighbors)
                                                ["add-player"]))}
         "✕"])
-     [:div.about
-      (when name-error
-        [:p.sm.warn {:id (element-id "name-error" player), :role "alert"} name-error])
-      [:p.dim.sm (str (how-tough difficulty) ". " description)]]
+     (when (or name-error (not opponent?))
+       [:div.about
+        (when name-error
+          [:p.sm.warn {:id (element-id "name-error" player), :role "alert"} name-error])
+        (when-not opponent?
+          [:p.dim.sm (str (how-tough difficulty) ". " description)])])
      (for [setting settings]
        ^{:key (:key setting)} [setting-control player setting])
      (when ordered?
@@ -157,17 +164,39 @@
                       :on-click #(re-frame/dispatch [::events/table-shuffle-strategies])}
        "Shuffle strategies"]]]))
 
+(defn opponent-cards
+  "A card for each opponent in the Lab. There are always as many."
+  []
+  (let [{:keys [opponents name-drafts]} @(re-frame/subscribe [::subs/lab])
+        errors                          @(re-frame/subscribe [::subs/opponent-errors])]
+    [:ul.seats
+     (for [[position {:keys [id] :as player}] (map-indexed vector opponents)]
+       ^{:key id}
+       [player-card {:player     player
+                     :position   position
+                     :table      opponents
+                     :name-draft (name-drafts id)
+                     :name-error (errors id)
+                     :opponent?  true}])]))
+
+(defn which-names-to-fix
+  "Which of these players need other names, or nil if none do. what is the word
+  for one of them, such as Player."
+  [what players errors]
+  (let [positions (keep-indexed (fn [index {:keys [id]}]
+                                  (when (errors id)
+                                    (inc index)))
+                                players)]
+    (when (seq positions)
+      (if (next positions)
+        (str what "s " (join-names positions) " need other names first.")
+        (str what " " (first positions) " needs another name first.")))))
+
 (defn names-to-fix
   "Why the players can't start yet, for beside the button that starts them.
   It's described by #names-to-fix."
   []
-  (let [errors    @(re-frame/subscribe [::subs/name-errors])
-        positions (keep-indexed (fn [index {:keys [id]}]
-                                  (when (errors id)
-                                    (inc index)))
-                                @(re-frame/subscribe [::subs/table]))]
-    (when (seq positions)
-      [:p#names-to-fix.sm.warn
-       (if (next positions)
-         (str "Players " (join-names positions) " need other names first.")
-         (str "Player " (first positions) " needs another name first."))])))
+  (when-let [text (which-names-to-fix "Player"
+                                      @(re-frame/subscribe [::subs/table])
+                                      @(re-frame/subscribe [::subs/name-errors]))]
+    [:p#names-to-fix.sm.warn text]))

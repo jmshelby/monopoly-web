@@ -38,19 +38,23 @@
            ;; The frame the log stays at while someone reads further down in it
            :log-frame nil}
 
-   ;; ======= For the old screens ==============
-
-   ;; Player lab state
-   :player-lab {:num-games 300
-                ;; Profiles for the three seats facing the custom player
-                :opponents [:steady :steady :steady]
-                :code nil
-                :running? false
-                :progress 0
-                :total-games 0
-                :results []
-                :stats nil}
-
-   ;; UI state
-   :loading? false
-   :error-message nil})
+   :lab {:code        ""
+         ;; Who the visitor's own player plays against
+         :opponents   []
+         ;; Like the one for the table
+         :name-drafts {}
+         ;; As typed, so it may not be a number
+         :games       "100"
+         ;; What a phone shows
+         :tab         :code ; or :opponents, :results
+         ;; The rest is about the latest run, as for a showdown
+         :status      :idle
+         :players     []
+         :results     []
+         :stats       nil
+         :total       0
+         :message     nil
+         ;; Where in the code the run went wrong, if that's known
+         :line        nil
+         :reload?     false
+         :started-at  nil}})

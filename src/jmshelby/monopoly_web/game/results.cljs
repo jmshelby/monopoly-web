@@ -108,6 +108,42 @@
                                       " It was ended by an error."
                                       " They were ended by errors."))))))
 
+(def number-word
+  {2 "two", 3 "three", 4 "four", 5 "five", 6 "six"})
+
+(defn what-the-line-means
+  "What the line across the bars is, and who only luck separates."
+  [players results]
+  (let [share (even-share players results)
+        same  (->> (group-by (juxt :strategy :settings) players) vals (filter next))]
+    (str/join " " (concat (when (pos? share)
+                            [(str "The white line marks " (whole-percent share "<" ">") ", an even share "
+                                  (when-not (every? :winner results) "of the rest ")
+                                  "for " (number-word (count players)) " players.")])
+                          (for [group same]
+                            (str (join-names (map :name group))
+                                 " play the same way, so any gap between them is mostly luck."))))))
+
+(defn your-player
+  "How the visitor's own player did in the Lab: a :headline, what to make of
+  it as the :verdict, and the numbers as :rows of [label value]."
+  [players results]
+  (let [{:keys [wins rate]} (first (filter #(= :custom (get-in % [:player :strategy]))
+                                           (player-results players results)))
+        winners (count (filter :winner results))
+        ratio   (when (pos? winners)
+                  (/ (* wins (count players)) winners))]
+    {:headline (str "Your player won " (whole-percent rate "less than " "more than ") " of the games")
+     :verdict  (when ratio
+                 (cond
+                   (>= ratio 1.2) "Much better than an even share"
+                   (>= ratio 1)   "An even share or a bit better"
+                   (>= ratio 0.8) "Close to an even share, but not better"
+                   :else          "Worse than an even share"))
+     :rows     (cond-> [["Wins" (str (number wins) " of " (number (count results)) " (" (percent rate) ")")]]
+                 ratio (conj ["An even share" (percent (even-share players results))]
+                             ["Compared with that" (str (.toFixed ratio 2) "x")]))}))
+
 (defn turn-order
   "Wins for each place in the playing order. Position 0 goes first."
   [results]

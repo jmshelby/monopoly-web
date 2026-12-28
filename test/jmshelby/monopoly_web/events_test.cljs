@@ -5,6 +5,7 @@
    [re-frame.core :as re-frame]
    [re-frame.db :refer [app-db]]
    [jmshelby.monopoly-web.events :as events]
+   [jmshelby.monopoly-web.player-templates :as templates]
    [jmshelby.monopoly-web.strategies :as strategies]
    [jmshelby.monopoly-web.strategies-test :refer [tunable]]
    [jmshelby.monopoly-web.subs :as subs]
@@ -144,7 +145,7 @@
     (is (= [:failed shown 1] [(:status (showdown)) (:message (showdown)) (count (:results (showdown)))]))))
 
 (deftest the-games-are-fetched-when-they-may-be-needed
-  (doseq [route [:showdown :watch]]
+  (doseq [route [:showdown :watch :lab]]
     (is (contains? (into {} (dispatch ::events/set-active-panel route)) :run/prepare)))
   (is (= [] (dispatch ::events/set-active-panel :home)))
   (is (= :home (:active-panel @app-db))))
@@ -534,3 +535,67 @@
     (rename "a" "Leo")
     (rename "b" "")
     (is (= [["Maya" "Leo" "Nina"] {"a" "Leo" "b" ""}] [(names) (:name-drafts @app-db)]))))
+
+;; ======= Lab =================================
+
+(defn- lab [] (:lab @app-db))
+(defn- opponents [] (:opponents (lab)))
+(defn- lab-errors [] (vals (subscribed ::subs/opponent-errors)))
+
+(deftest number-of-games-in-the-lab
+  (is (= [1 750 100] (map events/parse-games ["1" "750" " 100 "])))
+  (is (every? nil? (map events/parse-games ["" "0" "751" "2.5" "abc" "-3"]))))
+
+(deftest a-lab-run
+  (dispatch ::events/set-lab-games " 5 ")
+  (dispatch ::events/set-code "(def x 1)")
+  (let [players               (into [events/you] (opponents))
+        {:keys [job run-id]} (asked-for :run/start (dispatch ::events/run-lab))]
+    (is (= {:kind :games :players players :code "(def x 1)"} (dissoc job :seeds)))
+    (is (= 5 (count (distinct (:seeds job)))))
+    (is (= {:status :running :players players :total 5 :tab :results}
+           (select-keys (lab) [:status :players :total :tab])))
+    (is (= :lab (subscribed ::subs/running)))
+    (dispatch ::events/run-results run-id (wins "you" nil))
+    (is (= 2 (count (:results (lab))) (:total-games (:stats (lab)))))
+    (testing "that ends with an error says on which line, until the next one"
+      (dispatch ::events/run-ended run-id {:status :failed :message "boom" :line 3})
+      (is (= [:failed "boom" 3] ((juxt :status :message :line) (lab))))
+      (dispatch ::events/run-lab)
+      (is (= [:running nil nil []] ((juxt :status :message :line :results) (lab)))))))
+
+(deftest a-lab-run-needs-a-number-and-names
+  (let [id     (:id (first (opponents)))
+        starts #(some? (asked-for :run/start (dispatch ::events/run-lab)))]
+    (dispatch ::events/set-lab-games "0")
+    (is (not (starts)))
+    (dispatch ::events/set-lab-games "1")
+    (rename id "you")
+    (is (= ["That name is taken"] (lab-errors)))
+    (is (not (starts)))
+    (testing "which has nothing to do with the table"
+      (is (can-run?))
+      (is (= {} (subscribed ::subs/name-errors))))
+    (testing "and a name that's still being typed counts"
+      (dispatch ::events/type-name id "Zed")
+      (is (starts))
+      (is (= ["You" "Zed"] (map :name (take 2 (:players (lab)))))))))
+
+(deftest opponents-can-change
+  (is (= [:steady :steady :steady] (map :strategy (opponents))))
+  (is (apply distinct? (map :color (cons events/you (opponents)))))
+  (let [id     (:id (second (opponents)))
+        before (:table @app-db)]
+    (is (nil? (asked-for :storage/write (dispatch ::events/table-set-strategy id :shark))))
+    (is (= [:steady :shark :steady] (map :strategy (opponents))))
+    (is (= before (:table @app-db)))))
+
+(deftest lab-code-is-kept
+  (is (= templates/steady-player-template (:code (lab))))
+  (let [[key saved] (asked-for :storage/write (dispatch ::events/set-code "(def x \"é\\n\")"))]
+    (is (= events/code-key key))
+    (dispatch ::events/initialize-db [leo maya nina] (edn/read-string (pr-str saved)))
+    (is (= "(def x \"é\\n\")" (:code (lab)))))
+  (testing "unless what's saved is damaged"
+    (dispatch ::events/initialize-db [leo maya nina] {:a 1})
+    (is (= templates/steady-player-template (:code (lab))))))

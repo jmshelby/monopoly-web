@@ -310,6 +310,28 @@
               "1,200 of the 1,201 games had no winner. They went on too long and were stopped."]]]
       (is (= text (r/without-winner results))))))
 
+(deftest how-the-labs-player-did
+  (let [players  (assoc-in ps [0 :strategy] :custom)
+        your     (fn [won lost & [unwon]]
+                   (r/your-player players (map #(game {:winner %})
+                                               (concat (repeat won "l") (repeat lost "m") (repeat (or unwon 0) nil)))))]
+    (is (= {:headline "Your player won 20% of the games"
+            :verdict  "An even share or a bit better"
+            :rows     [["Wins" "20 of 100 (20%)"]
+                       ["An even share" "20%"]
+                       ["Compared with that" "1.00x"]]}
+           (your 20 60 20)))
+    (doseq [[won verdict] [[30 "Much better than an even share"]
+                           [29 "An even share or a bit better"]
+                           [25 "An even share or a bit better"]
+                           [24 "Close to an even share, but not better"]
+                           [20 "Close to an even share, but not better"]
+                           [19 "Worse than an even share"]]]
+      (is (= verdict (:verdict (your won (- 100 won)))) won))
+    (testing "without a winner there's nothing to compare"
+      (is (= {:headline "Your player won 0% of the games" :verdict nil :rows [["Wins" "0 of 2 (0%)"]]}
+             (your 0 0 2))))))
+
 (deftest report-of-real-games
   (let [results @real-games
         report  (r/report (r/stats results 2000) results ps)]

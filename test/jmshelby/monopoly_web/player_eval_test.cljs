@@ -1,6 +1,5 @@
 (ns jmshelby.monopoly-web.player-eval-test
   (:require
-   ["fs" :as fs]
    [cljs.test :refer [deftest is testing]]
    [clojure.string :as str]
    [jmshelby.monopoly-web.game.play :as play]
@@ -25,11 +24,10 @@
       error
       (decide {} "A" :property-option {}))))
 
-(deftest templates-play
-  (doseq [code [templates/steady-player-template
-                (fs/readFileSync "resources/player-templates/steady-player.clj" "utf8")]]
-    (is (nil? (:error (pe/compile-player code))))
-    (is (not (:had-exception (lab-game code 1))))))
+(deftest the-starter-player-plays
+  (is (nil? (:error (pe/compile-player templates/steady-player-template))))
+  (is (not (:had-exception (lab-game templates/steady-player-template 1))))
+  (is (not (str/includes? templates/steady-player-template "\\\""))))
 
 (deftest code-runs-as-written
   (doseq [code [(lines "(ns me)" "(declare helper)" "(defn decide [& _] (helper))" "(defn helper [] 7)")
@@ -229,10 +227,7 @@
   (testing "nothing changes for the rest of the page"
     (is (= "page\n" (with-out-str
                       (logged #(decision "(println 1)\n(defn decide [& _] (println 2))"))
-                      (println "page")))))
-  (testing "in the old Lab"
-    (let [[_ calls] (logged #((pe/create-player-fn "(defn decide [& _] (println \"hello\"))") {} "A" :take-turn {}))]
-      (is (some #{["hello"]} calls)))))
+                      (println "page"))))))
 
 (deftest printing-never-throws
   (doseq [[value line] {"(let [o #js {}] (set! (.-self o) o) o)"  #"^Couldn't print this: .+"
@@ -253,6 +248,3 @@
 (deftest random-values-set-while-loading-are-the-same-every-time
   (let [value #((:decide (pe/compile-player "(def x [(rand) (rand-int 1000) (shuffle (range 9))])\n(defn decide [& _] x)")))]
     (is (= (value) (value)))))
-
-(deftest the-old-lab-still-compiles-players
-  (is (fn? (pe/create-player-fn templates/steady-player-template))))
