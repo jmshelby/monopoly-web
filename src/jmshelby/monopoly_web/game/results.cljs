@@ -45,21 +45,25 @@
          (sort-by :wins >)
          vec)))
 
-(defn- whole-percent [x]
+(defn whole-percent
+  "Never says 0% or 100% when that's only nearly so. under and over are what to
+  put before 1% and 99% instead."
+  [x under over]
   (cond
-    (< 0 x 1)    "less than 1%"
-    (< 99 x 100) "more than 99%"
+    (< 0 x 1)    (str under "1%")
+    (< 99 x 100) (str over "99%")
     :else        (str (js/Math.round x) "%")))
 
 (defn headline [players results]
   (let [[{:keys [wins rate]} :as ranked] (player-results players results)
         leaders (->> ranked
                      (take-while #(= wins (:wins %)))
-                     (map (comp :name :player)))]
+                     (map (comp :name :player)))
+        share   (whole-percent rate "less than " "more than ")]
     (cond
       (zero? wins)   "No game finished with a winner"
-      (next leaders) (str (join-names leaders) " are tied on " (whole-percent rate))
-      :else          (str (first leaders) " won " (whole-percent rate) " of the games"))))
+      (next leaders) (str (join-names leaders) " are tied on " share)
+      :else          (str (first leaders) " won " share " of the games"))))
 
 (defn turn-order
   "Wins for each place in the playing order. Position 0 goes first."

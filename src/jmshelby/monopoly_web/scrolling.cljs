@@ -1,26 +1,13 @@
 (ns jmshelby.monopoly-web.scrolling
   "Where a screen opens: at its top after a link, and where the visitor was
-  after going back or forward. The browser can't do the second one itself. On
-  phones it's main that scrolls, not the page, and it tries before the screen
-  is there.")
-
-(defn- main []
-  (js/document.querySelector "main"))
-
-(defn- scroller
-  "What scrolls: main between the fixed bars of a phone, otherwise the page."
-  []
-  (if (= "auto" (.-overflowY (js/getComputedStyle (main))))
-    (main)
-    js/document.scrollingElement))
+  after going back or forward. The browser can't do the second one itself, as
+  it tries before the screen is there.")
 
 (defn position []
-  (.-scrollTop (scroller)))
+  js/window.scrollY)
 
 (defn go-to! [position]
-  (set! (.-scrollTop (scroller)) position))
-
-;; ======= Going back and forward ==============
+  (js/window.scrollTo 0 position))
 
 (def ^:private storage-key "scroll-positions")
 
@@ -30,11 +17,12 @@
           (js->clj (js/JSON.parse (.getItem js/sessionStorage storage-key)))
           (catch :default _ nil))))
 
-;; The stop that's on screen
-(defonce ^:private current-stop (atom nil))
+;; The stop that's on screen. The browser can be further already.
+(defonce ^:private shown (atom nil))
 
-(defn- stop-id
-  "The id of this stop in the browser's history. A new one gets its id here."
+(defn stop
+  "The id of the stop in its history that the browser is at. A new one gets its
+  id here."
   []
   (or (some-> js/history.state .-stop)
       (let [id (str (random-uuid))]
@@ -42,36 +30,26 @@
         id)))
 
 (defn leave!
-  "Remembers how far down the visitor was on the screen they leave."
+  "Remembers how far down the visitor was at the stop they leave."
   [position]
-  (swap! positions assoc @current-stop position))
+  (swap! positions assoc @shown position))
 
 (defn open!
-  "Scrolls to where the screen that was just put up should open."
-  []
-  (go-to! (get @positions (reset! current-stop (stop-id)) 0)))
+  "Scrolls to where this stop should open. Its screen has just been put up."
+  [stop]
+  (reset! shown stop)
+  (go-to! (get @positions stop 0)))
 
-(defn- leave-page! []
+(defn- save!
+  "Keeps the positions for when the page is loaded again."
+  []
   (leave! (position))
-  ;; For when the page is loaded again
   (try
     (.setItem js/sessionStorage storage-key (js/JSON.stringify (clj->js @positions)))
     (catch :default _)))
 
-;; ======= Keys ================================
-
-(def ^:private scrolling-keys
-  #{" " "PageDown" "PageUp" "End" "Home" "ArrowDown" "ArrowUp"})
-
-(defn- focus-main!
-  "Keys only scroll main once the keyboard's focus is in it."
-  [event]
-  (when (and (scrolling-keys (.-key event))
-             (= (main) (scroller))
-             (not (.contains (main) js/document.activeElement)))
-    (.focus (main) #js {:preventScroll true})))
-
 (defn start! []
   (set! js/history.scrollRestoration "manual")
-  (js/window.addEventListener "pagehide" leave-page!)
-  (js/window.addEventListener "keydown" focus-main!))
+  (js/window.addEventListener "pagehide" save!)
+  ;; The last that's heard from a page in the background if the browser ends it
+  (js/document.addEventListener "visibilitychange" #(when (= "hidden" js/document.visibilityState) (save!))))

@@ -1,17 +1,12 @@
 const {test, expect} = require('@playwright/test')
 
-// main may be what scrolls, not the page
 const noSideScroll = async p => expect(await p.evaluate(() =>
   ['html', 'body', '#app', 'main'].map(s => document.querySelector(s))
     .filter(e => e && e.scrollWidth > e.clientWidth).map(e => e.tagName))).toEqual([])
 
-// How far down a screen has been scrolled. On phones main scrolls, on wide screens the page.
-const scrolled = page => page.evaluate(() => window.scrollY + document.querySelector('main').scrollTop)
+const scrolled = page => page.evaluate(() => Math.round(window.scrollY))
 
-const scrollTo = (page, top) => page.evaluate(top => {
-  window.scrollTo(0, top)
-  document.querySelector('main').scrollTop = top
-}, top)
+const scrollTo = (page, top) => page.evaluate(top => window.scrollTo(0, top), top)
 
 const navItem = (page, name) =>
   page.getByRole('navigation').getByRole('link', {name, exact: true})
@@ -130,6 +125,122 @@ test('back and forward return to where the visitor was', async ({page}) => {
   await page.goForward()
   await expect(homeHeading(page)).toBeVisible()
   await expect.poll(() => scrolled(page)).toBe(300)
+})
+
+test('two steps back at once return to where the visitor was', async ({page}) => {
+  await page.setViewportSize({width: page.viewportSize().width, height: 520})
+  await page.goto('/')
+  await expect(homeHeading(page)).toBeVisible()
+  await scrollTo(page, 700)
+  await navItem(page, 'Watch').click()
+  await expect(page.getByRole('heading', {name: 'Setup Game'})).toBeVisible()
+  await page.getByRole('link', {name: 'Monopolyistics'}).click()
+  await expect(homeHeading(page)).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(0)
+  await scrollTo(page, 300)
+
+  // As from the menu of the back button. Home is on screen before and after.
+  await page.evaluate(() => history.go(-2))
+  await expect.poll(() => scrolled(page)).toBe(700)
+  await page.evaluate(() => history.go(2))
+  await expect.poll(() => scrolled(page)).toBe(300)
+})
+
+test('every address keeps its own place, also when two show the same screen', async ({page}) => {
+  // So both screens are long enough on a desktop too
+  await page.setViewportSize({width: page.viewportSize().width, height: 520})
+  for (const [address, link, heading] of [['/?from=a-friend', 'Monopolyistics', homeHeading(page)],
+                                          ['/setup', 'Showdown', page.getByRole('heading', {name: 'Set up a showdown'})]]) {
+    await page.goto(address)
+    await expect(heading).toBeVisible()
+    await scrollTo(page, 150)
+    await page.getByRole('link', {name: link, exact: true}).click()
+    await expect(page).not.toHaveURL(address)
+    await expect.poll(() => scrolled(page), address).toBe(0)
+    await scrollTo(page, 100)
+    await page.reload()
+    await expect(heading).toBeVisible()
+    await expect.poll(() => scrolled(page), address).toBe(100)
+
+    await navItem(page, 'Lab').click()
+    await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+    await expect.poll(() => scrolled(page), address).toBe(0)
+    await page.goBack()
+    await expect(heading).toBeVisible()
+    await expect.poll(() => scrolled(page), address).toBe(100)
+    await page.goBack()
+    await expect(page).toHaveURL(address)
+    await expect.poll(() => scrolled(page), address).toBe(150)
+  }
+})
+
+test('going back again right away returns to the right places', async ({page}) => {
+  await page.setViewportSize({width: page.viewportSize().width, height: 520})
+  await page.goto('/')
+  await expect(homeHeading(page)).toBeVisible()
+  await scrollTo(page, 700)
+  await navItem(page, 'Watch').click()
+  await expect(page.getByRole('heading', {name: 'Setup Game'})).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(0)
+  await scrollTo(page, 90)
+  await navItem(page, 'Lab').click()
+  await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  // The second step comes before, while or after the first one is drawn
+  for (let wait = 0; wait < 24; wait += 2) {
+    await page.evaluate(wait => {
+      window.addEventListener('popstate', () => setTimeout(() => history.back(), wait), {once: true})
+      history.back()
+    }, wait)
+    await expect(homeHeading(page)).toBeVisible()
+    await expect.poll(() => scrolled(page), `after ${wait} ms`).toBe(700)
+    await page.goForward()
+    await expect(page.getByRole('heading', {name: 'Setup Game'})).toBeVisible()
+    await expect.poll(() => scrolled(page), `after ${wait} ms`).toBe(90)
+    await page.goForward()
+    await expect(page.getByRole('heading', {name: 'Player Logic Editor'})).toBeVisible()
+  }
+})
+
+test('a page that is killed without warning opens where the visitor was', async ({page}) => {
+  // The last a page hears is that it's hidden. Leaving it to load it again says more, which this keeps quiet.
+  await page.addInitScript(() =>
+    window.addEventListener('pagehide', event => event.stopImmediatePropagation(), true))
+  await page.setViewportSize({width: page.viewportSize().width, height: 520})
+  await page.goto('/')
+  await expect(homeHeading(page)).toBeVisible()
+  await scrollTo(page, 700)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {value: 'hidden'})
+    document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))
+  })
+  await page.reload()
+  await expect(homeHeading(page)).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(700)
+})
+
+test('turning a phone or resizing a window keeps the place on the screen', async ({page, isMobile, browserName}) => {
+  const resize = async (width, height) => {
+    await page.setViewportSize({width, height})
+    await page.waitForFunction(size => matchMedia(size).matches, `(width: ${width}px) and (height: ${height}px)`)
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  for (const [[width, height], [newWidth, newHeight]] of [
+    [[375, 667], [667, 375]],
+    [[390, 844], [844, 390]],
+    [[700, 600], [700, 480]],
+    [[800, 600], [700, 600]]]) {
+    await page.setViewportSize({width, height})
+    // A new address each time, as the browser remembers how far down the last one was
+    await page.goto(`/?${width}`)
+    await expect(homeHeading(page)).toBeVisible()
+    await scrollTo(page, 900)
+    for (const size of [[newWidth, newHeight], [width, height]]) {
+      await resize(...size)
+      expect(await scrolled(page), `${width} to ${newWidth}`).toBeGreaterThan(400)
+      // Phones follow the text, which gets longer or shorter. Only Chrome also does that in a test.
+      if (isMobile && browserName === 'chromium' && width < 400) await expect(page.locator('.how')).toBeInViewport()
+    }
+  }
 })
 
 test('a link to the screen that is open goes to its top', async ({page}) => {
@@ -268,7 +379,55 @@ test('everything still fits with text twice as large', async ({page}) => {
   }
 })
 
-test('nothing stays in the way in a short window', async ({page}) => {
+test('the bars stay in view on a phone, with the whole screen between them', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 700})
+  for (const address of ['/', '/showdown', '/lab']) {
+    await page.goto(address)
+    await expect(page.locator('main :is(h1, h3)').first()).toBeVisible()
+    const top = await page.getByRole('banner').boundingBox()
+    const bottom = await page.getByRole('navigation').boundingBox()
+    expect(top.y, address).toBe(0)
+    expect(bottom.y + bottom.height, address).toBe(700)
+    await scrollTo(page, 100000)
+    expect(await scrolled(page), address).toBeGreaterThan(0)
+    const moved = async (name, before) => Math.abs((await page.getByRole(name).boundingBox()).y - before.y)
+    expect(await moved('banner', top), address).toBeLessThan(1)
+    expect(await moved('navigation', bottom), address).toBeLessThan(1)
+    // The end of the screen isn't behind the bar
+    const main = await page.locator('main').boundingBox()
+    expect(main.y + main.height, address).toBeLessThanOrEqual(bottom.y + 1)
+  }
+})
+
+test('the button that starts a showdown stays above the bar at the bottom', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 700})
+  await page.goto('/showdown')
+  const run = button(page, 'Run 100 games')
+  for (const top of [0, 200, 100000]) {
+    await scrollTo(page, top)
+    const {y, height} = await run.boundingBox()
+    expect(y + height).toBeLessThanOrEqual((await page.getByRole('navigation').boundingBox()).y)
+    await expect(run).toBeInViewport({ratio: 1})
+  }
+  await run.click()
+  await expect(heading(page)).toHaveText('Running 100 games')
+  await expect(heading(page)).toBeInViewport({ratio: 1})
+  await button(page, 'Stop').click()
+})
+
+test('whatever a section shows has space under it', async ({page}) => {
+  await page.goto('/')
+  await expect(homeHeading(page)).toBeVisible()
+  expect(await page.evaluate(() => ['.wins', '.key', '.dim'].map(selector => {
+    const section = document.createElement('details')
+    section.open = true
+    section.append(document.createElement('summary'), document.querySelector(`main ${selector}`).cloneNode(true))
+    document.querySelector('main').append(section)
+    return Math.round(section.getBoundingClientRect().bottom - section.lastChild.getBoundingClientRect().bottom)
+  }))).toEqual([18, 18, 18])
+})
+
+test('nothing stays in the way in a short window', async ({page, isMobile}) => {
   for (const [width, height] of [[667, 375], [844, 390], [320, 256]]) {
     await page.setViewportSize({width, height})
     // A new address each time, as the browser remembers how far down the last one was
@@ -280,6 +439,12 @@ test('nothing stays in the way in a short window', async ({page}) => {
     expect(await scrolled(page)).toBe(400)
     await expect(page.getByRole('banner')).not.toBeInViewport()
     await expect(page.getByRole('navigation')).not.toBeInViewport()
+    if (!isMobile) {
+      await page.getByRole('link', {name: 'Start a showdown'}).focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(navItem(page, 'Lab')).toBeFocused()
+      await expect(navItem(page, 'Lab')).toBeInViewport({ratio: 1})
+    }
   }
 })
 
@@ -294,6 +459,20 @@ test('bars, buttons and the current screen show with forced colors', async ({pag
     expect(await look(selector, 'backgroundColor'), selector).not.toBe(behind)
   await page.goto('/showdown')
   expect(await look('nav [aria-current=page]', 'backgroundColor')).not.toBe(behind)
+})
+
+test('where the keyboard is shows with forced colors', async ({page, browserName}) => {
+  test.skip(browserName === 'webkit', 'Safari has no forced colors')
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({forcedColors: 'active', colorScheme})
+    await page.goto('/showdown')
+    const text = await page.locator('main .dim').first().evaluate(e => getComputedStyle(e).color)
+    for (const item of [navItem(page, 'Showdown'), button(page, '100'), button(page, 'Run 100 games'), nameBox(page, 1)]) {
+      await item.focus()
+      await expect(item).toHaveCSS('outline-style', 'solid')
+      await expect(item).toHaveCSS('outline-color', text)
+    }
+  }
 })
 
 test('nothing moves by itself for visitors who prefer that', async ({page}) => {
@@ -347,6 +526,32 @@ test('the site can be used with a keyboard', async ({page, isMobile}) => {
   await expect(page.locator('main :focus')).toBeVisible()
 })
 
+test('nothing covers what the keyboard moves to', async ({page, isMobile}) => {
+  test.skip(isMobile, 'Phones have no keyboard')
+  for (const [width, height] of [[390, 700], [1440, 600]]) {
+    await page.setViewportSize({width, height})
+    for (const address of ['/', '/showdown']) {
+      await page.goto(address)
+      await expect(heading(page)).toBeVisible()
+      const total = await page.locator('main :is(a, button, select, input):enabled, main a').count()
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.locator('main').focus()
+        if (key === 'Shift+Tab') await page.locator('main :is(a, button:enabled)').last().focus()
+        for (let i = 0; i < total - 1; i++) {
+          await page.keyboard.press(key)
+          const covered = await page.evaluate(() => {
+            const element = document.activeElement
+            const {left, right, top, bottom} = element.getBoundingClientRect()
+            const at = y => document.elementFromPoint((left + right) / 2, y)
+            return [top + 1, bottom - 1].filter(y => !element.contains(at(y))).map(() => element.outerHTML)
+          })
+          expect(covered, `${address} at ${width}, ${key}`).toEqual([])
+        }
+      }
+    }
+  }
+})
+
 test('scrolling keys work without clicking first in a narrow window', async ({page, isMobile}) => {
   test.skip(isMobile, 'Phones have no keyboard')
   await page.setViewportSize({width: 700, height: 600})
@@ -356,7 +561,7 @@ test('scrolling keys work without clicking first in a narrow window', async ({pa
     await page.keyboard.press(key)
     await expect.poll(() => scrolled(page), key).toBeGreaterThan(0)
   }
-  // Also with the focus on the navigation, which is outside of what scrolls
+  // Also with the focus on a bar
   await page.goto('/')
   await page.keyboard.press('Tab')
   await expect(page.locator(':focus')).toHaveText('Monopolyistics')

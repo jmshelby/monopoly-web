@@ -4,7 +4,8 @@
    [clojure.string :as str]
    [pushy.core :as pushy]
    [re-frame.core :as re-frame]
-   [jmshelby.monopoly-web.events :as events]))
+   [jmshelby.monopoly-web.events :as events]
+   [jmshelby.monopoly-web.scrolling :as scrolling]))
 
 ;; What to show for a route. Each screen adds its own.
 (defmulti panels identity)
@@ -40,7 +41,8 @@
   (bidi/path-for routes route))
 
 (defn- dispatch [{route :handler}]
-  (re-frame/dispatch [::events/set-active-panel route]))
+  ;; By the time the screen is drawn, the browser can be at another stop
+  (re-frame/dispatch [::events/set-active-panel route (scrolling/stop)]))
 
 ;; Waits until it's needed, because it can only be made in a browser
 (defonce ^:private history

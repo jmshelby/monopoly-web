@@ -9,6 +9,11 @@
  (fn [db _]
    (:active-panel db)))
 
+(re-frame/reg-sub
+ ::stop
+ (fn [db _]
+   (:stop db)))
+
 ;; ======= The table ===========================
 
 (re-frame/reg-sub

@@ -23,8 +23,8 @@
 
 (re-frame/reg-event-fx
  ::set-active-panel
- (fn [{:keys [db]} [_ route]]
-   (cond-> {:db (assoc db :active-panel route)}
+ (fn [{:keys [db]} [_ route stop]]
+   (cond-> {:db (assoc db :active-panel route :stop stop)}
      (= :showdown route) (assoc :run/prepare nil))))
 
 (re-frame/reg-event-fx

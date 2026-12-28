@@ -2,6 +2,8 @@
 
 (def default-db
   {:active-panel nil
+   ;; Which stop in the browser's history that's for
+   :stop nil
 
    ;; The players that Showdown and Watch share, in playing order
    :table []

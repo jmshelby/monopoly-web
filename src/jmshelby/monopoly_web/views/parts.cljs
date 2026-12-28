@@ -13,12 +13,6 @@
 (defn seat-dot [color]
   [:i.dot {:style {:background (seat-color color)}}])
 
-(defn- short-percent [rate]
-  (cond
-    (< 0 rate 1)    "<1%"
-    (< 99 rate 100) ">99%"
-    :else           (str (js/Math.round rate) "%")))
-
 (defn win-bars
   "A bar for each row from results/player-results. A line across them
   marks fair-rate, the percentage that would be an even share."
@@ -32,7 +26,7 @@
       [:div
        [:i {:style {:width (str rate "%") :background (seat-color color)}}]
        [:em {:style {:left (str fair-rate "%")}}]]
-      [:b (short-percent rate)]])])
+      [:b (results/whole-percent rate "<" ">")]])])
 
 (defn section
   "A titled section that starts closed and opens when pressed."

@@ -146,6 +146,11 @@
   (is (= [] (dispatch ::events/set-active-panel :home)))
   (is (= :home (:active-panel @app-db))))
 
+(deftest a-screen-knows-its-stop-in-the-history
+  (dispatch ::events/set-active-panel :home "first")
+  (dispatch ::events/set-active-panel :home "second")
+  (is (= [:home "second"] ((juxt :active-panel :stop) @app-db))))
+
 (deftest leaving-the-screen-leaves-the-run-alone
   (dispatch ::events/set-active-panel :showdown)
   (dispatch ::events/start-showdown)

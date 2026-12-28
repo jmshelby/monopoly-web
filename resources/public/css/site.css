@@ -42,8 +42,9 @@
   --p4: #7ce0d3;
   --p5: #d94fa0;
   --heading: Jost, Futura, sans-serif;
-  /* The bar at the top, with its line */
+  /* The height of the bars at the top and the bottom, with their lines */
   --top: 65px;
+  --bottom: 0px;
 }
 
 /* ======= Basics ============================ */
@@ -97,10 +98,12 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--go
 
 /* ======= Around every screen =============== */
 
-/* On a wide screen the page scrolls under the bar at the top. */
+/* The page scrolls under the bars, which stay put. */
 #app {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  /* Beside a phone's camera, when it's on its side */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -114,7 +117,12 @@ header, nav {
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
-header { padding-left: 20px; }
+header {
+  padding-left: 20px;
+  /* When a phone is turned, Chrome keeps what's at the very top of the window in
+     place. This makes that the text under the bar, instead of the bar itself. */
+  clip-path: inset(.1px 0 0);
+}
 header a {
   display: inline-flex;
   align-items: center;
@@ -138,9 +146,9 @@ nav a {
 nav a:hover { color: var(--ink); }
 nav [aria-current=page] { color: var(--ink); background: var(--panel2); }
 main { grid-column: 1 / -1; }
-/* So the bar at the top doesn't cover what the keyboard moves to, where it stays put */
-@media (min-width: 761px) and (min-height: 501px) {
-  main :is(a, button, select, summary, input, textarea) { scroll-margin-top: calc(var(--top) + 12px); }
+/* So the bars don't cover what the keyboard moves to */
+main :is(a, button, select, summary, input, textarea, [tabindex]) {
+  scroll-margin: calc(var(--top) + 12px) 0 calc(var(--bottom) + 12px);
 }
 main:focus { outline: none; }
 
@@ -181,7 +189,7 @@ main:focus { outline: none; }
 /* ======= Expandable sections and tabs ====== */
 
 details { padding: 0 18px; border-radius: 14px; background: var(--panel); }
-details > :not(summary) { margin-bottom: 18px; }
+details[open] { padding-bottom: 18px; }
 summary { display: flex; align-items: center; min-height: 52px; font-weight: 500; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; margin-left: auto; color: var(--dim); font-size: 22px; }
@@ -253,7 +261,14 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .ord button:disabled { opacity: .35; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chips [aria-pressed=true] { background: var(--mint); color: var(--bg); }
-.act { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 0; background: var(--bg); }
+.act {
+  position: sticky;
+  bottom: var(--bottom);
+  display: flex;
+  gap: 10px;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  background: var(--bg);
+}
 .act .go { flex: 1; max-width: 320px; }
 
 /* ======= Showdown ========================== */
@@ -264,8 +279,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .chips [aria-pressed=true]:hover { background: var(--mint); }
 h1:focus { outline: none; }
 .seat { align-content: start; }
-/* So the button at the bottom doesn't cover what the keyboard moves to */
-.seat > * { scroll-margin-bottom: 80px; }
+/* So the button at the bottom doesn't cover what the keyboard moves to either */
+main :has(> .act) > :not(.act) :is(button, select, input) { scroll-margin-bottom: calc(var(--bottom) + 80px); }
 .seat :is(.setting, .sw) { grid-column: 2 / 5; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 0 0 8px; }
 .setting span { flex: 1; }
 .setting :is(input, select) { flex: none; width: 130px; }
@@ -292,12 +307,6 @@ dd { margin-left: auto; text-wrap: balance; }
 @media (max-width: 760px) {
   .chips { display: grid; grid-template-columns: repeat(6, 1fr); }
   .chips button { padding: 0; }
-  /* As wide as the longest name needs, so names don't break in the middle */
-  @supports (grid-template-columns: subgrid) {
-    .wins { display: grid; grid-template-columns: minmax(84px, max-content) 1fr 56px; column-gap: 12px; }
-    .wins > .win { grid-column: 1 / -1; grid-template-columns: subgrid; }
-    .win span { max-width: 112px; }
-  }
 }
 
 /* ======= Watching a game =================== */
@@ -352,7 +361,12 @@ dd { margin-left: auto; text-wrap: balance; }
 
 /* ======= Lab =============================== */
 
-.lab { display: flex; flex-direction: column; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); }
+.lab {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--top) - var(--bottom));
+  height: calc(100dvh - var(--top) - var(--bottom));
+}
 .labbar { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
 .labbar h2 { flex: 1; }
 .labbar label { display: flex; align-items: center; gap: 8px; }
@@ -371,31 +385,31 @@ dd { margin-left: auto; text-wrap: balance; }
 
 /* ======= Phones ============================ */
 
-/* The bars stay put and the screen between them scrolls. */
+/* The navigation moves to the bottom, above the line that iPhones have there. */
 @media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
-  html, body { height: 100%; overflow: hidden; }
-  #app {
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-    height: 100%;
-    height: 100dvh;
-    min-height: 0;
+  :root {
+    --top: 55px;
+    --bottom: calc(53px + env(safe-area-inset-bottom));
   }
-  header, nav { position: static; }
-  header { height: 55px; padding: 0 16px; }
-  main { grid-area: 2 / 1; overflow-y: auto; }
+  #app { display: flex; flex-direction: column; }
+  header { padding: 0 16px; }
+  main { flex: 1 0 auto; }
   nav {
-    grid-area: 3 / 1;
+    order: 1;
+    top: auto;
+    bottom: 0;
     display: grid;
     /* Even, unless larger text needs more room for one of them */
     grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: 0;
-    height: auto;
-    padding: 4px;
+    height: var(--bottom);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     border-bottom: 0;
     background: var(--panel);
   }
-  nav a { padding: 0 4px; }
+  nav a { padding: 0 4px; line-height: 1.2; }
+  .act { padding-bottom: 12px; }
 }
 
 @media (max-width: 760px) {
@@ -420,7 +434,6 @@ dd { margin-left: auto; text-wrap: balance; }
   .stand { grid-template-columns: 14px 122px 1fr 60px; }
   .list { height: auto; max-height: 320px; }
 
-  .lab { height: 100%; }
   .labbar { padding: 8px 16px; }
   .labbar h2 { display: none; }
   .labbar label, .labbar .go { flex: 1; }
@@ -455,6 +468,7 @@ dd { margin-left: auto; text-wrap: balance; }
 @media (forced-colors: active) {
   :is(.dot, .win, .bar, .stand, .sw) :is(i, em), .dot, .win div, .bar, .on-board { forced-color-adjust: none; }
   button, .button { border: 1px solid; }
+  :is(a, button, select, summary, input, textarea):focus-visible { outline-color: CanvasText; }
   .go, nav [aria-current=page], [aria-pressed=true], [role=tab][aria-selected=true] {
     forced-color-adjust: none;
     background: Highlight !important;
