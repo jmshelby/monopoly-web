@@ -1,5 +1,6 @@
 (ns jmshelby.monopoly-web.labels
-  "Readable names for squares and properties."
+  "Readable names for squares, properties and color groups, and wording
+  shared by the results and the game log."
   (:require
    [clojure.string :as str]
    [jmshelby.monopoly.definitions :as defs]))
@@ -29,6 +30,9 @@
       :tax        (if (= 4 cell-index) "Income Tax" "Luxury Tax")
       (property-label name))))
 
+(defn group-label [group]
+  (str/replace (name group) "-" " "))
+
 (def ^:private raw-property-name
   (->> (:properties defs/board)
        (map #(str/replace (name (:name %)) "-" "[ -]"))
@@ -40,3 +44,25 @@
   made readable."
   [text]
   (str/replace text raw-property-name title-case))
+
+(defn number
+  ([x] (number x 2))
+  ([x max-decimals]
+   (.toLocaleString x "en-US" #js {:maximumFractionDigits max-decimals})))
+
+(defn money [amount]
+  (str "$" (number amount)))
+
+(defn with-unit
+  ([text word] (with-unit text word (str word "s")))
+  ([text word plural]
+   (str text " " (if (= "1" text) word plural))))
+
+(defn counted
+  ([n word] (with-unit (number n) word))
+  ([n word plural] (with-unit (number n) word plural)))
+
+(defn join-names [names]
+  (if (next names)
+    (str (str/join ", " (butlast names)) " and " (last names))
+    (first names)))

@@ -4,15 +4,10 @@
   (:require
    [clojure.string :as str]
    [jmshelby.monopoly.simulation :as sim]
-   [jmshelby.monopoly-web.labels :as labels]
+   [jmshelby.monopoly-web.labels :as labels :refer [counted join-names number with-unit]]
    [jmshelby.monopoly-web.strategies :as strategies]))
 
 ;; ======= Wording =============================
-
-(defn- number
-  ([x] (number x 2))
-  ([x max-decimals]
-   (.toLocaleString x "en-US" #js {:maximumFractionDigits max-decimals})))
 
 (defn- percent [x]
   (str (number x 1) "%"))
@@ -22,17 +17,6 @@
 
 (defn- with-share [n total]
   (str (number n) " (" (percent (rate n total)) ")"))
-
-(defn- with-unit [text word]
-  (str text " " word (when (not= "1" text) "s")))
-
-(defn- counted [n word]
-  (with-unit (number n) word))
-
-(defn- join-names [names]
-  (if (next names)
-    (str (str/join ", " (butlast names)) " and " (last names))
-    (first names)))
 
 (defn- duration [seconds]
   (if (< seconds 60)

@@ -28,3 +28,14 @@
   (is (= "a boardwalker on park places" (l/fix-names "a boardwalker on park places")))
   (doseq [{:keys [name]} (:properties defs/board)]
     (is (= (l/property-label name) (l/fix-names (cljs.core/name name))))))
+
+(deftest group-labels
+  (is (= "light blue" (l/group-label :light-blue)))
+  (is (= "red" (l/group-label :red))))
+
+(deftest amounts-and-lists
+  (is (= ["$0" "$950" "$1,100"] (map l/money [0 950 1100])))
+  (is (= ["0 turns" "1 turn" "1,200 turns"] (map #(l/counted % "turn") [0 1 1200])))
+  (is (= ["1 property" "2 properties"] (map #(l/counted % "property" "properties") [1 2])))
+  (is (= ["Leo" "Leo and Maya" "Leo, Maya and Nina"]
+         (map l/join-names [["Leo"] ["Leo" "Maya"] ["Leo" "Maya" "Nina"]]))))

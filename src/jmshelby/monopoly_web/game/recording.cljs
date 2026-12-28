@@ -1,0 +1,221 @@
+(ns jmshelby.monopoly-web.game.recording
+  "Records one game for Watch, as plain data: the board after every turn,
+  every move, the log, and the game's numbers."
+  (:require
+   [jmshelby.monopoly.analysis :as analysis]
+   [jmshelby.monopoly.core :as core]
+   [jmshelby.monopoly.definitions :as defs]
+   [jmshelby.monopoly.rng :as rng]
+   [jmshelby.monopoly.util :as util]
+   [jmshelby.monopoly-web.game.log :as log]
+   [jmshelby.monopoly-web.game.play :as play]
+   [jmshelby.monopoly-web.labels :refer [counted money number]]))
+
+;; ======= Frames ==============================
+
+(defn- playing? [player]
+  (= :playing (:status player)))
+
+(defn- frame [{:keys [players transactions] :as state}]
+  ;; Workaround for a core issue: a player who goes bankrupt to the bank keeps
+  ;; their cash, so anyone out of the game is shown with nothing.
+  ;; https://github.com/jmshelby/monopoly/issues/48
+  (let [of-players-still-in (fn [f] (mapv #(if (playing? %) (f %) 0) players))]
+    {:tx     (count transactions)
+     :cells  (mapv :cell-residency players)
+     :cash   (of-players-still-in :cash)
+     :worth  (of-players-still-in #(+ (:cash %) (util/player-property-sell-worth state (:id %))))
+     :owners (into {}
+                   (for [[seat {:keys [properties]}] (map-indexed vector players)
+                         [property {:keys [house-count]}] properties]
+                     [property {:player seat :houses house-count}]))}))
+
+(defn- with-last-frame
+  "The frames, with one for how the game ended if the last one isn't that."
+  [frames {:keys [transactions] :as state}]
+  (if (= (count transactions) (:tx (peek frames)))
+    frames
+    (conj frames (frame state))))
+
+;; ======= New monopolies ======================
+
+(def ^:private street-groups
+  "Each color group and its properties, in board order."
+  (let [group (into {} (map (juxt :name :group-name)) (:properties defs/board))
+        names (filter group (map :name (:cells defs/board)))]
+    (for [g (distinct (map group names))]
+      [g (filter #(= g (group %)) names)])))
+
+(defn- full-groups
+  "Every [player-index group] where the player owns the whole group."
+  [{:keys [players]}]
+  (for [[group names]               street-groups
+        [seat {:keys [properties]}] (map-indexed vector players)
+        :when (every? #(contains? properties %) names)]
+    [seat group]))
+
+(defn- received
+  "The properties that a transaction gave to the player in this seat."
+  [{:keys [type] :as tx} seat-id]
+  (case type
+    :purchase          (when (= seat-id (:player tx)) [(:property tx)])
+    :auction-completed (when (= seat-id (:winner tx)) [(:property tx)])
+    :bankruptcy        (when (= seat-id (:to tx)) (keys (:properties tx)))
+    :trade             (when (= :accept (:status tx))
+                         (concat (when (= seat-id (:from tx)) (:properties (:asking tx)))
+                                 (when (= seat-id (:to tx)) (:properties (:offering tx)))))
+    nil))
+
+(defn- new-monopolies
+  "Color groups completed between two states, each pinned to the last
+  transaction that gave its owner a property of the group."
+  [before after players]
+  (let [group->names (into {} street-groups)
+        had          (set (full-groups before))
+        start        (count (:transactions before))
+        added        (map-indexed (fn [i tx] [(+ start i 1) tx])
+                                  (subvec (:transactions after) start))]
+    (for [[seat group :as full] (full-groups after)
+          :when (not (had full))
+          :let [in-group? (set (group->names group))
+                seat-id   (:id (nth (:players after) seat))]]
+      {:tx     (first (last (filter (fn [[_ tx]] (some in-group? (received tx seat-id))) added)))
+       :player (:id (nth players seat))
+       :group  group})))
+
+;; ======= Numbers =============================
+
+(defn- numbers
+  "Totals for a finished game, as [{:title :rows [[label value]]}]."
+  [{:keys [transactions] :as state} players winner]
+  (let [{:keys [summary player-outcomes auctions]} (analysis/summarize-game state)
+        {:keys [total-turns total-transactions economics]} summary
+        seat-ids     (map :id (:players state))
+        seat->name   (zipmap seat-ids (map :name players))
+        seat->result (into {} (map (juxt :id identity)) player-outcomes)
+        matching     (fn [wanted]
+                       (filter #(= wanted (select-keys % (keys wanted))) transactions))
+        how-many     (comp number count matching)
+        bankruptcies (matching {:type :bankruptcy})]
+    (cond->
+     [{:title "The game"
+       :rows  [["Turns" (number total-turns)]
+               ["Rolls, payments, trades and other events" (number total-transactions)]]}
+      {:title "Players"
+       :rows  (mapv (fn [{:keys [id name]} seat-id]
+                      (let [{:keys [status final-cash properties-owned net-worth]} (seat->result seat-id)]
+                        [name (if (= :playing status)
+                                (str (if (= id winner) "Won" "Still in") ", with "
+                                     (money final-cash) " in cash, "
+                                     (counted properties-owned "property" "properties")
+                                     " and a net worth of " (money net-worth))
+                                "Bankrupt")]))
+                    players seat-ids)}
+      {:title "Money and property"
+       :rows  [["Cash of players still in"
+                (money (reduce + (map :final-cash (filter playing? player-outcomes))))]
+               ["Properties owned"
+                (str (:total-properties economics) " of " (count (:properties defs/board)))]
+               ["Taxes, cards and fees to the bank" (money (:money-to-bank economics))]
+               ["From the bank" (money (:money-from-bank economics))]
+               ["Rent paid"
+                (money (reduce + (map :amount (matching {:type :payment :reason :rent}))))]
+               ["Houses built" (how-many {:type :purchase-house :building-type :house})]
+               ["Hotels built" (how-many {:type :purchase-house :building-type :hotel})]]}
+      {:title "Trades and auctions"
+       :rows  [["Trades made" (how-many {:type :trade :status :accept})]
+               ["Trades declined" (how-many {:type :trade :status :decline})]
+               ["Auctions started" (number (:total-initiated auctions))]
+               ["Properties sold at auction" (number (:total-completed auctions))]
+               ["Auctions with no bids" (number (:total-passed auctions))]]}]
+      (seq bankruptcies)
+      (conj {:title "Bankruptcies"
+             :rows  (vec (for [{:keys [player to properties]} bankruptcies]
+                           [(seat->name player)
+                            (str "To " (seat->name to "the bank") ", with "
+                                 (counted (count properties) "property" "properties"))]))}))))
+
+;; ======= Reading a recording =================
+
+(defn landings
+  "How often each square had been landed on, as of a transaction."
+  [moves tx]
+  (let [counts (into-array (repeat (count (:cells defs/board)) 0))]
+    (reduce (fn [_ [move-tx cell]]
+              (if (<= move-tx tx)
+                (aset counts cell (inc (aget counts cell)))
+                (reduced nil)))
+            nil
+            moves)
+    (vec counts)))
+
+(defn frame-at-tx
+  "The index of the first frame that shows a transaction."
+  [frames tx]
+  (loop [low 0 high (dec (count frames))]
+    (if (< low high)
+      (let [middle (quot (+ low high) 2)]
+        (if (<= tx (:tx (nth frames middle)))
+          (recur low middle)
+          (recur (inc middle) high)))
+      low)))
+
+;; ======= Recording ===========================
+
+(defn- advance [state]
+  (try
+    {:state (core/advance-board state)}
+    (catch :default e
+      {:state state :error (or (ex-message e) (str e))})))
+
+(defn- rolled? [before after]
+  (some #(= :roll (:type %))
+        (subvec (:transactions after) (count (:transactions before)))))
+
+(defn- play-through
+  "Plays a game as core/rand-game-end-state does, keeping a frame for each
+  roll of the dice, and one for the end."
+  [players]
+  (loop [before     (core/init-game-state (mapv #(play/spec % nil) players))
+         steps      0
+         frames     []
+         monopolies []]
+    (let [{:keys [state error]} (advance before)
+          frames     (cond-> frames (rolled? before state) (conj (frame state)))
+          monopolies (into monopolies (new-monopolies before state players))]
+      (if (or error (= :complete (:status state)) (>= steps play/max-steps))
+        {:state      state
+         :error      error
+         :frames     (with-last-frame frames state)
+         :monopolies monopolies}
+        (recur state (inc steps) frames monopolies)))))
+
+(defn- outcome [{:keys [state error]} players]
+  (let [still-in (for [[player seat] (map vector players (:players state))
+                       :when (playing? seat)]
+                   (:id player))]
+    (cond
+      error                  {:status :error :winner nil :message error}
+      (empty? still-in)      {:status :error :winner nil :message "Everyone went bankrupt"}
+      (= 1 (count still-in)) {:status :won :winner (first still-in) :message nil}
+      :else                  {:status :limit :winner nil :message nil})))
+
+(defn record
+  "Plays one game and records it. players are in playing order. The same
+  seed plays the same game."
+  [players seed]
+  (let [seed (rng/normalize seed)]
+    (binding [rng/*rng* (rng/make seed)]
+      (let [{:keys [state frames monopolies] :as game} (play-through players)
+            outcome (outcome game players)]
+        {:seed    seed
+         :players (vec players)
+         :frames  frames
+         :moves   (into []
+                        (keep-indexed (fn [i {:keys [type after-cell]}]
+                                        (when (= :move type) [(inc i) after-cell])))
+                        (:transactions state))
+         :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
+                        (log/entries state players monopolies))
+         :numbers (numbers state players (:winner outcome))
+         :outcome outcome}))))
