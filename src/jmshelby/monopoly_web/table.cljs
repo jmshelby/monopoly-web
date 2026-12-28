@@ -12,7 +12,7 @@
 (def max-name-length 14)
 
 ;; Including characters that can't be seen. Cleaning a much longer name can take seconds.
-(def ^:private max-raw-name-length 1000)
+(def ^:private max-full-name-length 1000)
 
 (def ^:private colors (range max-players))
 
@@ -65,8 +65,10 @@
   [s]
   (clean-name (.replace (clean-name s) emoji-or-invisible (fn [_ emoji] (or emoji "")))))
 
-(defn- too-long-to-clean? [s]
-  (> (count (str s)) max-raw-name-length))
+(defn- too-long-to-keep? [s]
+  (or (> (count (str s)) max-full-name-length)
+      ;; Cleaning can make a name longer
+      (> (count (clean-name s)) max-full-name-length)))
 
 (defn- name-length [s]
   (count (.match (visible s) character)))
@@ -117,7 +119,7 @@
 (defn name-error
   "Why this player can't have this name, or nil if they can."
   [table id name]
-  (let [too-long? (too-long-to-clean? name)
+  (let [too-long? (too-long-to-keep? name)
         wanted    (when-not too-long? (name-key name))
         others    (remove #(= id (:id %)) table)]
     (cond
@@ -168,7 +170,7 @@
 (defn- valid-player? [{:keys [id name color]}]
   (and (string? id)
        (string? name)
-       (not (too-long-to-clean? name))
+       (not (too-long-to-keep? name))
        (some #(= color %) colors)))
 
 (defn- valid-table? [data]

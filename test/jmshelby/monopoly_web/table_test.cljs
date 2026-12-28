@@ -159,6 +159,13 @@
     (doseq [typed [(str "Zed" (times 998 "\u200b")) (times 1001 " ") (times 1001 "x")]]
       (is (= "Use 14 characters or fewer" (t/name-error t id typed)))
       (is (= t (t/rename t id typed))))
+    (testing "a name can grow when it's cleaned, and still has to fit the next time it's loaded"
+      (let [doubles #(str "e" (times % "\u0344"))
+            fits    (t/rename t id (doubles 500))]
+        (is (= 1000 (count (:name (first fits)))))
+        (is (= fits (t/restore fits)))
+        (is (= "Use 14 characters or fewer" (t/name-error t id (doubles 501))))
+        (is (= t (t/rename t id (doubles 501))))))
     (testing "cleaning these would take seconds"
       (let [slow    (str "e" (times 40000 "\u0301\u0323"))
             started (js/Date.now)]
