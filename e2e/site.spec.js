@@ -541,8 +541,8 @@ test('without a connection, a showdown says so and can be tried again', async ({
   await firstResult(page)
   await button(page, 'Stop').click()
   await expect(page.getByText(/^Stopped after/)).toBeVisible()
-  // The browser and the site both log the failed downloads
-  problems = problems.filter(p => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|Load failed/.test(p))
+  // The browser and the site both log the failed downloads, in words that differ between browsers
+  problems = problems.filter(p => !/^Failed to load resource|Failed to fetch|Load failed/.test(p))
 })
 
 test('a showdown can be set up and run with a keyboard', async ({page, isMobile}) => {
