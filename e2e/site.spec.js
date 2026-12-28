@@ -686,6 +686,8 @@ test('the table is remembered', async ({page}) => {
   await expect(button(page, 'Add a player')).toHaveCount(0)
   await nameBox(page, 6).fill('Bartholomew AB')
   await strategies(page).nth(5).selectOption({label: 'Railroad Baron'})
+  // The choice shows once it's been handled, which a reload could come before
+  await expect(strategies(page).nth(5)).toHaveValue('railroad-baron')
   await page.reload()
   await expect(nameBox(page, 6)).toHaveValue('Bartholomew AB')
   await expect(strategies(page).nth(5)).toHaveValue('railroad-baron')
