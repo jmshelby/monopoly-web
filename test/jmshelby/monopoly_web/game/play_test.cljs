@@ -49,6 +49,37 @@
       (is (= (play/play-game p 42 nil) (play/play-game p 42 nil #(swap! turns inc))))
       (is (pos? @turns)))))
 
+(deftest questions-from-lab-code-are-not-turns
+  ;; Lab code gets the other players' functions along with the game state, and
+  ;; can keep them for its next games
+  (let [asking?   (atom false)
+        kept      (atom #{})
+        by-engine (atom 0)
+        turns     (atom 0)
+        steady    (strategies/decide-fn :steady {})
+        nosy      (fn [state player method params]
+                    (when-not @asking?
+                      (when (= :take-turn method)
+                        (swap! by-engine inc))
+                      (swap! kept into (map :function (:players state)))
+                      (reset! asking? true)
+                      (doseq [f @kept]
+                        (f state player :take-turn {:actions-available #{:done}}))
+                      (reset! asking? false)
+                      (steady state player method params)))
+        players   (mapv #(assoc % :strategy :custom) p)]
+    ;; An error in the middle of a decision doesn't affect the games after it
+    (is (:had-exception (play/play-game players 1 (fn [& _] (throw (js/Error. "broken"))))))
+    (with-redefs [play/max-steps 60]
+      (doseq [seed [1 2]]
+        (is (not (:had-exception (play/play-game players seed nosy #(swap! turns inc)))))))
+    (is (= 8 (count @kept)))
+    (is (= 122 @by-engine @turns))))
+
+(deftest a-custom-player-needs-a-function
+  (is (thrown-with-msg? ExceptionInfo #"Unknown player profile"
+                        (play/play-game (assoc-in p [0 :strategy] :custom) 1 nil))))
+
 (deftest seats-are-shuffled
   (with-redefs [play/max-steps 1]
     (let [firsts (frequencies (map #(first (:seats (play/play-game p % nil))) (range 40)))]
