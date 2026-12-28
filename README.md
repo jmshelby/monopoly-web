@@ -28,6 +28,7 @@ npm test         # unit tests, in Node
 
 npx playwright install chromium    # once
 npm run release && npm run e2e     # browser tests, on the built site
+node e2e/soak.js                   # memory during two runs of 750 games, 15 to 30 minutes
 ```
 
 ## Adding a strategy

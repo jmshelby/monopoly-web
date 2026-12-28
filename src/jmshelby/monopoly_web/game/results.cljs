@@ -229,7 +229,7 @@
       [(str "Example: " (labels/property-label property))
        (str (id->name winner) " paid " (money winning-bid)
             (when (seq others)
-              (str ", against " (labels/join-names others))))])))
+              (str ", against " (join-names others))))])))
 
 (defn- auction-rows
   [{:keys [auction-initiated-stats total-auctions-completed total-auctions-passed
