@@ -35,6 +35,8 @@
 
 (deftest amounts-and-lists
   (is (= ["$0" "$950" "$1,100"] (map l/money [0 950 1100])))
+  (is (= ["$248.50" "$0.05" "$1,100.25"] (map l/money [248.5 0.05 1100.25])))
+  (is (= ["$33.33" "$67" "$12" "$0.30"] (map l/money [(/ 100 3) 66.999 12.001 (+ 0.1 0.2)])))
   (is (= ["0 turns" "1 turn" "1,200 turns"] (map #(l/counted % "turn") [0 1 1200])))
   (is (= ["1 property" "2 properties"] (map #(l/counted % "property" "properties") [1 2])))
   (is (= ["Leo" "Leo and Maya" "Leo, Maya and Nina"]

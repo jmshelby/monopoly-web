@@ -50,7 +50,7 @@
   "The engine accepts these, but can't use the cards later."
   [resources]
   (works? #(let [{:keys [cards]} (side-of-trade resources)]
-             (not (or (nil? cards) (set? cards))))))
+             (not (or (empty? cards) (set? cards))))))
 
 (defn- can-trade? [player resources]
   (works? #(let [{:keys [cash]} (side-of-trade resources)]

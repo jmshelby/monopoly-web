@@ -4,7 +4,7 @@
   (:require
    [clojure.string :as str]
    [jmshelby.monopoly.simulation :as sim]
-   [jmshelby.monopoly-web.labels :as labels :refer [counted join-names number with-unit]]
+   [jmshelby.monopoly-web.labels :as labels :refer [counted join-names money number with-unit]]
    [jmshelby.monopoly-web.strategies :as strategies]))
 
 ;; ======= Wording =============================
@@ -125,7 +125,7 @@
     (for [{:keys [property winner winning-bid participants]} (take 3 (mapcat :sample-auctions results))
           :let [others (keep id->name (remove #{winner} participants))]]
       [(str "Example: " (labels/property-label property))
-       (str (id->name winner) " for $" (number winning-bid)
+       (str (id->name winner) " for " (money winning-bid)
             (when (seq others) (str ", with " (join-names others) " also in the game")))])))
 
 (defn- auction-rows

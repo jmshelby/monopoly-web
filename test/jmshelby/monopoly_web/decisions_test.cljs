@@ -114,6 +114,10 @@
         cards {:cards #{card}}]
     (is (nil? (hint game :take-turn turn (offer "B" cards {:cards nil}))))
     (is (nil? (hint game :take-turn turn (offer "B" {} cards))))
+    (testing "no cards at all can be written in any way"
+      (doseq [none [[] () #{} nil]]
+        (is (nil? (hint game :take-turn turn (offer "B" {:cards none} {:cash 1}))))
+        (is (nil? (hint game :take-turn turn (offer "B" {:cash 1} (list [:cards none])))))))
     (testing "anything but a set breaks the engine when the card is used"
       (doseq [loose [(list card) [card] (filter some? [card]) card]
               side  [{:cards loose} (list [:cards loose])]]

@@ -85,7 +85,7 @@
    (game {:winner "l" :seats ["m" "l" "o" "n"] :turn-count 100 :transaction-count 1000})
    (game {:winner "l" :turn-count 90 :transaction-count 300
           :auction-initiated-count 1 :auction-completed-count 1 :property-declined-auction-count 1
-          :sample-auctions [{:property :park-place :winner "m" :winning-bid 10 :participants ["m"]}]})
+          :sample-auctions [{:property :park-place :winner "m" :winning-bid 10.5 :participants ["m"]}]})
    (game {:winner "m" :turn-count 530 :transaction-count 1500})
    (game {:winner "o" :turn-count 110 :transaction-count 500})
    (game {:seed 11 :hit-failsafe true :active-player-count 3 :turn-count 600 :transaction-count 2400})
@@ -136,7 +136,7 @@
                   ["Auctions for each property bought without one" "0.03"]
                   ["Example: Boardwalk" "Leo for $1,300, with Maya and Omar also in the game"]
                   ["Example: B&O Railroad" "Nina for $90, with Omar also in the game"]
-                  ["Example: Park Place" "Maya for $10"]]}
+                  ["Example: Park Place" "Maya for $10.50"]]}
           {:title "Building shortages"
            :rows [["Games with a shortage" "1 (12.5%)"]
                   ["Buildings bought or sold with fewer than 5 houses left" "9"]

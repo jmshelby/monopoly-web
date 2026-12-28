@@ -96,12 +96,20 @@
            "L\ue000eo\uf8ff"        "Leo"
            "Leo\udb80\udc00"        "Leo"
            "A \ue000 B"             "A B"
+           "\u2067Al\u2069 \u200fB"  "Al B"
            "Jose\u0007\u0301"       "Jos\u00e9"}]
     (is (= cleaned (renamed typed)))
     (is (= cleaned (renamed cleaned)))))
 
+(deftest names-cannot-turn-the-text-around
+  (doseq [hidden ["\u061c" "\u200e" "\u200f" "\u202a" "\u202b" "\u202c" "\u202d" "\u202e"
+                  "\u2066" "\u2067" "\u2068" "\u2069"]]
+    (is (= "Leo" (renamed (str hidden "Le" hidden "o" hidden))))
+    (is (= "محمد" (renamed (str hidden "محمد"))))
+    (is (= family (renamed (str family hidden))))))
+
 (deftest usable-names-stay-as-typed
-  (doseq [typed ["Leo" "*Leo*" "O'Brien-Smith" "José" "李小龙" "Дмитрий" "محمد" "สมชาย" "$1" "\"B\""
+  (doseq [typed ["Leo" "*Leo*" "O'Brien-Smith" "José" "李小龙" "Дмитрий" "محمد" "דוד" "สมชาย" "$1" "\"B\""
                  "🙂" "❤️" "1️⃣" "👍🏽" "🇫🇷" family (str "🏳️" zwj "🌈") (str "👩🏽" zwj "⚕️")
                  (tag-flag "gbeng") "علی\u200cرضا"]]
     (is (= typed (renamed typed)))))

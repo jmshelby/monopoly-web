@@ -50,8 +50,11 @@
   ([x max-decimals]
    (.toLocaleString x "en-US" #js {:maximumFractionDigits max-decimals})))
 
-(defn money [amount]
-  (str "$" (number amount)))
+(defn money
+  "\"$1,100\", or \"$248.50\" when there are cents."
+  [amount]
+  (str "$" (-> (.toLocaleString amount "en-US" #js {:minimumFractionDigits 2 :maximumFractionDigits 2})
+               (str/replace #"\.00$" ""))))
 
 (defn with-unit
   ([text word] (with-unit text word (str word "s")))

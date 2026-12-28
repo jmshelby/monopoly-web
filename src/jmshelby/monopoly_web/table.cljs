@@ -35,8 +35,11 @@
     (str "\\u{1f3f4}[\\u{e0020}-\\u{e007e}]+\\u{e007f}"
          "|" single "(?:\\u200d" single "){0,3}")))
 
+;; Hidden characters that can show the text around a name backwards.
+(def ^:private direction "\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069")
+
 (def ^:private unwanted
-  (pattern "(?!\\p{White_Space})[\\p{Cc}\\p{Co}]"))
+  (pattern "(?!\\p{White_Space})[\\p{Cc}\\p{Co}" direction "]"))
 
 ;; The last three are blank characters that don't count as whitespace.
 (def ^:private blanks
@@ -52,7 +55,7 @@
 
 (defn- clean-name
   "The name as it's kept: one way to store each accent, single spaces,
-  and no control or private-use characters."
+  and no control, direction or private-use characters."
   [s]
   (-> (str s)
       (str/replace unwanted "")
