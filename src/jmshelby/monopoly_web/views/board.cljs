@@ -69,25 +69,35 @@
   [square]
   (turn-box [(left-edge square) 620 (width square) 80] (quarters square)))
 
+(defn- spot
+  "The point this far in from a square's inner edge, and this far beside its
+  middle. A corner has no inner edge, so there it's from the top."
+  [square depth beside]
+  (if (zero? (mod square 10))
+    (let [[x y] (square-box square)]
+      [(+ x 40 beside) (+ y depth)])
+    (turn-point [(+ (left-edge square) 30 beside) (+ 620 depth)] (quarters square))))
+
 (defn- token-spot
   "[x y radius] for the token of the player in this seat. Each has their own
-  spot on a square, so they don't cover each other. On the heat map they line
-  up along the outer edge instead, to leave the count readable."
-  [square seat total heat?]
-  (let [middle  (+ (left-edge square) (/ (width square) 2))
-        columns (if (< 4 total) 3 2)
-        spread  (fn [i n gap] (* gap (- i (/ (dec n) 2))))
-        [x y r] (cond
-                  heat?       [(spread seat total (min 14 (/ 41 (dec total)))) 70 8]
-                  (< 4 total) [(spread (rem seat columns) columns 19.5) (+ 40 (spread (quot seat columns) 2 22)) 8.5]
-                  :else       [(spread (rem seat columns) columns 22) (+ 40 (spread (quot seat columns) 2 22)) 10])
-        [cx cy] (turn-point [(+ middle x) (+ 620 y)] (quarters square))]
+  spot around this depth, so they don't cover each other. On the heat map they
+  line up along the outer edge instead, to leave the count readable."
+  [square depth seat total heat?]
+  (let [columns           (if (< 4 total) 3 2)
+        spread            (fn [i n gap] (* gap (- i (/ (dec n) 2))))
+        [depth beside r]  (if heat?
+                            [70 (spread seat total (min 14 (/ 41 (dec total)))) 8]
+                            [(+ depth (spread (quot seat columns) 2 22))
+                             (spread (rem seat columns) columns (if (< 4 total) 19.5 22))
+                             (if (< 4 total) 8.5 10)])
+        [cx cy]           (spot square depth beside)]
     [cx cy r]))
 
 ;; ======= Squares =============================
 
 (def ^:private squares
-  "What's always on each square."
+  "What's always on each square. Words are at the inner edge, and tokens beside
+  them. Nobody's token stays on Go to Jail, so its words can be in the middle."
   (let [group (into {}
                     (map (juxt :name #(or (:group-name %) (:type %))))
                     (:properties defs/board))]
@@ -95,21 +105,14 @@
           (fn [square {:keys [type name]}]
             (merge {:label (labels/square-label square)}
                    (case type
-                     :property   {:property name :color (group-colors (group name))}
-                     :go         {:lines ["GO"] :size 24}
-                     :jail       {:lines ["JAIL"] :size 22}
-                     :free       {:lines ["FREE"] :size 22}
-                     :go-to-jail {:lines ["TO" "JAIL"] :size 22}
-                     :card       {:lines ["?"] :size 28}
-                     :tax        {:lines ["TAX"] :size 18})))
+                     :property   {:property name :color (group-colors (group name)) :token-depth 40}
+                     :go         {:lines ["GO"] :size 24 :depth 18 :token-depth 56}
+                     :jail       {:lines ["JAIL"] :size 22 :depth 18 :token-depth 56}
+                     :free       {:lines ["FREE"] :size 22 :depth 18 :token-depth 56}
+                     :go-to-jail {:lines ["TO" "JAIL"] :size 22 :depth 40 :token-depth 40}
+                     :card       {:lines ["?"] :size 28 :depth 20 :token-depth 56}
+                     :tax        {:lines ["TAX"] :size 17 :depth 18 :token-depth 56})))
           (:cells defs/board)))))
-
-(defn out?
-  "Whether the player in this seat, counting from 0, is bankrupt. Someone with
-  no money is still in while they own something."
-  [{:keys [worth owners]} seat]
-  (and (zero? (nth worth seat))
-       (not-any? #(= seat (:player %)) (vals owners))))
 
 (defn- description
   "What a square shows, in words."
@@ -150,12 +153,11 @@
 (defn- square
   "One square. landings is nil when the heat map is off."
   [number {:keys [player houses] :as owned} players landings most]
-  (let [{:keys [label property color lines size]} (squares number)
-        x      (left-edge number)
-        w      (width number)
-        place  #(turn-box % (quarters number))
-        middle (turn-point [(+ x (/ w 2)) 660] (quarters number))
-        share  (when landings (/ landings most))]
+  (let [{:keys [label property color lines size depth]} (squares number)
+        x     (left-edge number)
+        w     (width number)
+        place #(turn-box % (quarters number))
+        share (when landings (/ landings most))]
     [:g
      [:title (description label owned players landings)]
      [rect (place [x 620 w 80])
@@ -164,7 +166,7 @@
        [rect (place [x 620 w 16]) {:class "group" :fill color}])
      (cond
        landings
-       [text middle 24 {:class "count" :fill (heat-text-color share)} [(str landings)]]
+       [text (spot number 40 0) 24 {:class "count" :fill (heat-text-color share)} [(str landings)]]
 
        owned
        [:<>
@@ -174,7 +176,7 @@
         [buildings x houses place]]
 
        lines
-       [text middle size nil lines])]))
+       [text (spot number depth 0) size nil lines])]))
 
 (defn- heat-key [most]
   [:<>
@@ -184,23 +186,46 @@
    [text [210 558] 24 {:text-anchor "start"} ["0"]]
    [text [490 558] 24 {:text-anchor "end"} [(labels/counted most "landing")]]])
 
+(defn- summary
+  "What the board shows, for those who can't see it."
+  [{:keys [frame players heat turn turns]}]
+  (let [{:keys [owners out]} frame
+        owned                (frequencies (map :player (vals owners)))
+        most                 (when heat (apply max heat))]
+    (str "Game board"
+         (when turn (str ", turn " turn " of " turns))
+         (when frame
+           (str ". "
+                (labels/join-names
+                 (for [[seat {:keys [name]}] (map-indexed vector players)]
+                   (if (contains? out seat)
+                     (str name " is bankrupt")
+                     (str name " owns " (labels/counted (get owned seat 0) "property" "properties")))))
+                "."))
+         (when (and most (pos? most))
+           (str " Most landings: " (labels/square-label (.indexOf heat most)) ", with " (labels/number most) ".")))))
+
 (defn board
   "The board after a turn. frame is a frame of a recording with :owners as the
   map of who owns what, or nil for an empty board. heat is how often each
-  square was landed on, to color the squares by it, or nil."
-  [{:keys [frame players heat]}]
+  square was landed on, to color the squares by it, or nil. With turn and
+  turns, screen readers say which turn it is."
+  [{:keys [frame players heat] :as options}]
   (let [most (when heat (max 1 (apply max heat)))]
-    [:svg.board {:viewBox "0 0 700 700" :role "img" :aria-label "Game board"}
-     [:rect {:width 700 :height 700 :fill "#b5d6be"}]
-     (into [:<>]
-           (for [number (range 40)]
-             [square number (get (:owners frame) (:property (squares number))) players
-              (when heat (nth heat number)) most]))
-     (when heat [heat-key most])
-     (when frame
-       (into [:<>]
-             (for [[seat {:keys [name color]}] (map-indexed vector players)
-                   :when (not (out? frame seat))
-                   :let [[x y r] (token-spot (nth (:cells frame) seat) seat (count players) (some? heat))]]
-               [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
-                [:title name]])))]))
+    [:svg.board {:viewBox "0 0 700 700" :role "img" :aria-label (summary options)}
+     ;; The titles are for a mouse resting on a square, not to be read out one by one
+     [:g {:aria-hidden true}
+      [:rect {:width 700 :height 700 :fill "#b5d6be"}]
+      (into [:<>]
+            (for [number (range 40)]
+              [square number (get (:owners frame) (:property (squares number))) players
+               (when heat (nth heat number)) most]))
+      (when heat [heat-key most])
+      (when frame
+        (into [:<>]
+              (for [[seat {:keys [name color]}] (map-indexed vector players)
+                    :when (not (contains? (:out frame) seat))
+                    :let [cell    (nth (:cells frame) seat)
+                          [x y r] (token-spot cell (:token-depth (squares cell)) seat (count players) (some? heat))]]
+                [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
+                 [:title name]])))]]))

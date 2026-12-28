@@ -14,7 +14,7 @@
     [:div.panel
      [:h2 (str (:name player) " won " (js/Math.round rate) "% of " (count results) " games")]
      [parts/win-bars rows 25]
-     [:p.dim.sm "The white line marks 25%, an even share for four players."]]))
+     [:p.dim.sm "The white line marks 25%, an even share for four players. Leo and Maya play the same strategy, so the gap between them is mostly luck."]]))
 
 (defn- hero []
   [:section.hero
@@ -41,15 +41,29 @@
      [:p.dim "Win rates, game length, auctions and more. One game is luck. Hundreds show who’s better."]]]])
 
 (defn- single-game []
-  (let [{:keys [frame players turn turns]} sample/watched]
+  (let [{:keys [players turn turns]} sample/watched]
     [:section.watch-one
-     [:div.on-board
-      [board {:frame frame :players players}]
-      [:p.turn "Turn " turn [:small "of " turns]]]
+     [:div.col
+      [:div.on-board
+       [board sample/watched]
+       ;; The board's own description says it too
+       [:p.turn {:aria-hidden true} "Turn " turn [:small "of " turns]]]
+      [:ul.key
+       (for [{:keys [id name color]} players]
+         ^{:key id} [:li [parts/seat-dot color] name])]]
      [:div.col
       [:h2 "Or watch one unfold"]
       [:p.dim "Follow a single game turn by turn: who owns what, who’s getting rich, and which squares everyone keeps landing on."]
       [:div [:a.button {:href (routes/url-for :watch)} "Watch a game"]]]]))
+
+(defn- how-tough
+  "A strategy's difficulty, in words that say what's difficult."
+  [difficulty]
+  (case difficulty
+    :easy   "Easy to beat"
+    :medium "Fairly hard to beat"
+    :hard   "Hard to beat"
+    (str/capitalize (name difficulty))))
 
 (defn- all-strategies []
   [:section
@@ -59,14 +73,14 @@
       ^{:key id}
       [:div.panel
        [:h3 label]
-       [:p.dim.sm (str/capitalize (name difficulty))]
+       [:p.dim.sm (how-tough difficulty)]
        [:p.sm description]])]])
 
 (defn- lab []
   [:section.panel.row
    [:div
     [:h3 "Think you can beat them?"]
-    [:p.dim "Write your own player in the Lab and test it."]]
+    [:p.dim "Write the code for your own player in the Lab and test it."]]
    [:a.button {:href (routes/url-for :lab)} "Open the Player Lab"]])
 
 (defn home []

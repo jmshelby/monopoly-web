@@ -43,15 +43,21 @@
   [recording frame]
   (nth (:boards recording) (:owners frame)))
 
+(defn- bankrupt-in-engine
+  "The seats that are out of the game, from the engine's state."
+  [{:keys [players]}]
+  (set (keep-indexed (fn [seat {:keys [status]}] (when (= :bankrupt status) seat)) players)))
+
 (defn- record-with-steps
-  "A recording, plus how the engine left the players, who owned what after
-  each number of transactions, and every change of who owns full groups:
+  "A recording, plus how the engine left the players, who owned what and who
+  was out after each number of transactions, and every change of who owns full groups:
   [transactions before the step, transactions after it, newly full groups]."
   [seed]
   (let [advance core/advance-board
         steps   (atom [])
         full    (atom #{})
         owned   (atom {})
+        out     (atom {})
         end     (atom nil)]
     (with-redefs [core/advance-board
                   (fn [before]
@@ -63,11 +69,13 @@
                             (swap! steps conj [(count (:transactions before)) (count (:transactions after)) new]))
                           (reset! full now-full)))
                       (swap! owned assoc (count (:transactions after)) (owned-in-engine after))
+                      (swap! out assoc (count (:transactions after)) (bankrupt-in-engine after))
                       (reset! end (mapv #(select-keys % [:status :cash]) (:players after)))
                       after))]
       {:recording (rec/record ps seed)
        :steps     @steps
        :owned     @owned
+       :out       @out
        :end       @end})))
 
 (def games
@@ -120,6 +128,21 @@
     (doseq [{:keys [boards frames]} (cons @longest-game (map :recording @games))]
       (is (apply distinct? boards))
       (is (= (range (count boards)) (distinct (map :owners frames)))))))
+
+(deftest every-frame-says-who-is-out
+  (doseq [{:keys [recording out]} @games
+          {:keys [tx] :as frame}  (:frames recording)]
+    (is (= (out tx) (:out frame))))
+  (testing "one more at a time, until only the winner is left"
+    (let [{:keys [frames outcome]} (winning-game)
+          outs                     (distinct (map :out frames))]
+      (is (= #{} (first outs)))
+      (is (apply < (map count outs)))
+      (is (= (set (keep-indexed (fn [seat {:keys [id]}] (when (not= id (:winner outcome)) seat)) ps))
+             (last outs))))))
+
+(deftest nobody-stays-on-go-to-jail
+  (is (not-any? #{30} (mapcat :cells (mapcat (comp :frames :recording) @games)))))
 
 (deftest same-game-as-the-engine
   (let [r        (winning-game)
@@ -233,7 +256,8 @@
   (with-redefs [strategies/decide-fn (fn [& _] (fn [& _] (throw (js/Error. "boom"))))]
     (let [r (rec/record ps won)]
       (is (= {:status :error :winner nil :message "boom"} (:outcome r)))
-      (is (= [{:tx 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500] :owners 0}]
+      (is (= [{:tx 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500]
+               :out #{} :owners 0}]
              (:frames r)))
       (is (= [{}] (:boards r)))
       (is (= "1" (get (rows r "The game") "Turns")))

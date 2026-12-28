@@ -24,6 +24,7 @@
              :cells  [10 23 2 19]
              :cash   [404 346 238 20]
              :worth  [699 986 1998 270]
+             :out    #{}
              :owners {:mediterranean-ave     {:player 0 :houses 0}
                       :baltic-ave            {:player 0 :houses 1}
                       :reading-railroad      {:player 3 :houses 0}

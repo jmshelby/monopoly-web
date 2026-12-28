@@ -14,9 +14,10 @@
 (def ^:private frame
   {:tx     90
    :cells  [0 39 10 10 24 5]
-   :cash   [500 0 0 0 20 10]
-   ;; Maya has nothing but a mortgaged property, and Nina is out
-   :worth  [900 0 0 50 20 10]
+   ;; Nina is out. Sam has nothing left either, but is still in
+   :cash   [500 20 0 0 20 0]
+   :worth  [900 120 0 50 20 0]
+   :out    #{2}
    :owners {:boardwalk        {:player 0 :houses 5}
             :park-place       {:player 0 :houses 3}
             :reading-railroad {:player 1 :houses 0}
@@ -77,6 +78,18 @@
              (for [{:keys [x y width height]} (rects (draw {}) "square")]
                (mapv js/parseFloat [x y width height])))))))
 
+(deftest one-picture-to-a-screen-reader
+  (let [name-of (fn [options] (:aria-label (first (elements (draw options) "svg"))))]
+    (is (= "Game board. Leo owns 2 properties, Maya owns 1 property, Nina is bankrupt, Omar owns 1 property, Ruth owns 0 properties and Sam owns 0 properties."
+           (name-of {})))
+    (is (str/starts-with? (name-of {:turn 122 :turns 206}) "Game board, turn 122 of 206. Leo owns"))
+    (is (= "Game board" (name-of {:frame nil})))
+    (testing "and the most popular square on the heat map"
+      (is (str/ends-with? (name-of {:heat (assoc (vec (range 40)) 10 160)}) " Most landings: Jail, with 160."))
+      (is (not (str/includes? (name-of {:heat (vec (repeat 40 0))}) "landings")))))
+  (testing "with none of what's drawn read out piece by piece"
+    (is (re-find #"^<svg[^>]* role=\"img\"[^>]*><g aria-hidden=\"true\">.*</g></svg>$" (draw {})))))
+
 (deftest owners-and-buildings
   (let [html (draw {})]
     (testing "markers in the owner's color, whatever their seat"
@@ -101,8 +114,8 @@
 (deftest tokens-of-everyone-still-in
   (is (= ["var(--p5)" "var(--p4)" "var(--p2)" "var(--p1)" "var(--p0)"]
          (map :fill (elements (draw {}) "circle"))))
-  (testing "including someone with no money who still owns something"
-    (is (= [false false true false false false] (map #(board/out? frame %) (range 6))))))
+  (testing "or nobody"
+    (is (empty? (elements (draw {:frame (assoc frame :out (set (range 6)))}) "circle")))))
 
 (deftest tokens-share-a-square
   (doseq [total  [2 3 4 5 6]
@@ -111,7 +124,7 @@
           :let [together (spots {:heat    heat
                                  :players (vec (take total players))
                                  :frame   {:cells  (vec (repeat total square))
-                                           :worth  (vec (repeat total 100))
+                                           :out    #{}
                                            :owners {}}})]]
     (is (= total (count (distinct together))))
     (is (every? #(inside? % (board/square-box square)) together) (str "square " square))
@@ -120,6 +133,31 @@
               [bx by :as b]   together
               :when (not= a b)]
         (is (<= (* 2 r) (js/Math.hypot (- ax bx) (- ay by))) "tokens cover each other")))))
+
+;; Half as wide as each word is, and how far it reaches above and below its
+;; middle, as a share of its size. Measured in the board's font.
+(def ^:private word-shapes
+  {"GO" [0.81 0.36 0.38], "JAIL" [0.91 0.39 0.6], "FREE" [1.17 0.34 0.36], "TAX" [0.9 0.39 0.36], "?" [0.31 0.36 0.39]})
+
+(deftest words-can-be-read-with-tokens-on-them
+  (doseq [total  [1 4 6]
+          ;; Nobody ends a turn on Go to Jail
+          square [0 2 4 7 10 17 20 22 33 36 38]
+          :let [options  {:players (vec (take total players))
+                          :frame   {:cells (vec (repeat total square)) :out #{} :owners {}}}
+                [x y w h] (board/square-box square)
+                {word-x :x word-y :y size :font-size :keys [text]}
+                (first (filter (fn [{:keys [x y]}] (inside? [(js/parseFloat x) (js/parseFloat y) 0] (board/square-box square)))
+                               (elements (draw options) "text")))
+                [word-x word-y size]    (map js/parseFloat [word-x word-y size])
+                [half-width above below] (map #(* size %) (word-shapes text))]]
+    (is (<= x (- word-x half-width) (+ word-x half-width) (+ x w)) text)
+    (is (<= y (- word-y above) (+ word-y below) (+ y h)) text)
+    (doseq [[cx cy r] (spots options)
+            :let [outside (js/Math.hypot (max 0 (- (- word-x half-width) cx) (- cx (+ word-x half-width)))
+                                         (max 0 (- (- word-y above) cy) (- cy (+ word-y below))))]]
+      ;; A token's outline adds half its width
+      (is (<= (+ r 1.5) outside) (str text " on square " square " under a token")))))
 
 ;; ======= Heat map ============================
 

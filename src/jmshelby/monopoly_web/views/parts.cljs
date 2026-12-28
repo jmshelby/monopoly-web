@@ -4,9 +4,11 @@
    [jmshelby.monopoly-web.game.results :as results]))
 
 (defn seat-color
-  "The CSS color for a player's :color."
+  "The CSS color for a player's :color, or a neutral one without it."
   [color]
-  (str "var(--p" color ")"))
+  (if color
+    (str "var(--p" color ")")
+    "var(--dim)"))
 
 (defn seat-dot [color]
   [:i.dot {:style {:background (seat-color color)}}])
@@ -49,20 +51,37 @@
       "End"        (dec total)
       nil)))
 
-(defn tabs [{:keys [selected on-select items]}]
+(defn- panel-id [id tab]
+  (str id "-" (name tab)))
+
+(defn- tab-id [id tab]
+  (str (panel-id id tab) "-tab"))
+
+(defn tab-panel
+  "The attributes of the element that a tab shows. id is the one given to tabs."
+  [id tab]
+  {:role "tabpanel" :id (panel-id id tab) :aria-labelledby (tab-id id tab)})
+
+(defn tabs
+  "items are [key label]. An :id ties the tabs to their panels, which get their
+  attributes from tab-panel. A :class is for how the row looks."
+  [{:keys [selected on-select items id class]}]
   (let [ids  (mapv first items)
         move (fn [event]
                (when-let [position (tab-for-key event (.indexOf ids selected) (count ids))]
                  (.preventDefault event)
                  (on-select (ids position))
                  (.focus (aget (.. event -currentTarget -children) position))))]
-    [:div.tabs {:role "tablist" :on-key-down move}
-     (for [[id label] items
-           :let [selected? (= id selected)]]
-       ^{:key id}
+    [:div.tabs {:class class :role "tablist" :on-key-down move}
+     (for [[tab label] items
+           :let [selected? (= tab selected)]]
+       ^{:key tab}
        [:button {:type          "button"
                  :role          "tab"
+                 :id            (when id (tab-id id tab))
                  :aria-selected selected?
+                 ;; The other panels may not be on the page
+                 :aria-controls (when (and id selected?) (panel-id id tab))
                  :tab-index     (if selected? 0 -1)
-                 :on-click      #(on-select id)}
+                 :on-click      #(on-select tab)}
         label])]))

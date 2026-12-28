@@ -34,13 +34,13 @@
   --mint: #cfe8d5;
   --go: #5fd08f;
   --warn: #f3c74f;
-  /* Players, by their color */
+  /* Players, by their color. Far enough apart for color-blind visitors too. */
   --p0: #58aefc;
   --p1: #f3c74f;
-  --p2: #c39bff;
+  --p2: #dbccff;
   --p3: #ff8264;
   --p4: #7ce0d3;
-  --p5: #ff9ad5;
+  --p5: #d94fa0;
   --heading: Jost, Futura, sans-serif;
   /* The bar at the top, with its line */
   --top: 65px;
@@ -50,8 +50,6 @@
 
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; background: var(--bg); }
-/* So the bar at the top doesn't cover what the keyboard moves to */
-html { scroll-padding-top: calc(var(--top) + 12px); }
 body { color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 h1, h2, h3 { font-family: var(--heading); font-weight: 600; line-height: 1.1; margin: 0; }
 h1 { font-size: 34px; }
@@ -77,7 +75,7 @@ button:disabled { opacity: .5; cursor: default; }
 .quiet { background: none; border: 1px solid var(--line); }
 /* Not on touch screens, where it would stay after a tap */
 @media (hover: hover) {
-  :is(button, .button):not(:disabled):hover { background: var(--line); }
+  :is(button, .button):not(:disabled, [aria-pressed=true], .old *):hover { background: var(--line); }
   .go:not(:disabled):hover { background: #7be0a6; }
 }
 select, input[type=number] {
@@ -140,6 +138,10 @@ nav a {
 nav a:hover { color: var(--ink); }
 nav [aria-current=page] { color: var(--ink); background: var(--panel2); }
 main { grid-column: 1 / -1; }
+/* So the bar at the top doesn't cover what the keyboard moves to, where it stays put */
+@media (min-width: 761px) and (min-height: 501px) {
+  main :is(a, button, select, summary, input, textarea) { scroll-margin-top: calc(var(--top) + 12px); }
+}
 main:focus { outline: none; }
 
 /* ======= Layout ============================ */
@@ -158,7 +160,12 @@ main:focus { outline: none; }
 
 .wins { list-style: none; margin: 0; padding: 0; }
 .win { display: grid; grid-template-columns: 120px 1fr 60px; gap: 12px; align-items: center; padding: 7px 0; }
-.win span { overflow-wrap: anywhere; }
+/* Room for larger text, with the bars still starting and ending in line */
+@supports (grid-template-columns: subgrid) {
+  .wins { display: grid; grid-template-columns: minmax(120px, max-content) 1fr minmax(60px, max-content); column-gap: 12px; }
+  .win { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+.win span { max-width: 160px; overflow-wrap: anywhere; }
 .win small { display: block; color: var(--dim); font-size: 13px; }
 .win div { position: relative; height: 26px; border-radius: 4px; background: var(--panel2); }
 .win i { display: block; height: 100%; border-radius: 4px; transition: width .3s; }
@@ -174,11 +181,12 @@ main:focus { outline: none; }
 /* ======= Expandable sections and tabs ====== */
 
 details { padding: 0 18px; border-radius: 14px; background: var(--panel); }
+details > :not(summary) { margin-bottom: 18px; }
 summary { display: flex; align-items: center; min-height: 52px; font-weight: 500; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; margin-left: auto; color: var(--dim); font-size: 22px; }
 details[open] summary::after { content: "–"; }
-dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0 0 18px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; }
 dt { color: var(--dim); }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -197,6 +205,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 14px; }
 .how h3 { margin-bottom: 6px; }
 .watch-one { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 32px; align-items: center; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.key li { display: flex; align-items: center; gap: 6px; }
 .folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
 .folk .panel { padding: 14px; }
 .folk .sm + .sm { margin-top: 6px; }
@@ -209,6 +219,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .on-board { position: relative; color: #17342a; font-family: var(--heading); font-weight: 600; text-align: center; }
 .turn { position: absolute; inset: 0; display: grid; align-content: center; font-size: 22px; line-height: 1.2; }
 .turn small { font-size: 14px; }
+/* Moves up when something is written below it, such as .say */
+.turn:not(:last-child) { bottom: 58%; align-content: end; }
 
 /* ======= Setting up players ================ */
 
@@ -315,10 +327,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ======= Phones ============================ */
 
-@media (max-width: 760px) {
-  h1 { font-size: 28px; }
-
-  /* The bars stay put and the screen between them scrolls. */
+/* The bars stay put and the screen between them scrolls. */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
   html, body { height: 100%; overflow: hidden; }
   #app {
     grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
@@ -332,7 +342,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   nav {
     grid-area: 3 / 1;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    /* Even, unless larger text needs more room for one of them */
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: 0;
     height: auto;
     padding: 4px;
@@ -340,16 +351,24 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
     border-bottom: 0;
     background: var(--panel);
   }
+  nav a { padding: 0 4px; }
+}
 
+@media (max-width: 760px) {
+  h1 { font-size: 28px; }
   .wrap { padding: 16px 16px 24px; }
   .win { grid-template-columns: 84px 1fr 56px; }
+  @supports (grid-template-columns: subgrid) {
+    .wins { grid-template-columns: minmax(84px, max-content) 1fr minmax(56px, max-content); }
+    .win { grid-template-columns: subgrid; }
+  }
+  .win span { max-width: 120px; }
   .figs { grid-template-columns: 1fr 1fr; }
 
   .home { gap: 40px; }
-  .hero, .how, .watch-one, .folk, .seats, .game { grid-template-columns: minmax(0, 1fr); }
+  .hero, .how, .folk, .seats, .game { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 20px; }
-  .how, .watch-one { gap: 18px; }
-  .watch-one .on-board { max-width: 340px; }
+  .how { gap: 18px; }
 
   .game { gap: 14px; }
   .act .go { max-width: none; }
@@ -367,4 +386,34 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .split > * { display: none; }
   .split .on { display: block; height: 100%; border: 0; }
   .side { padding: 16px; }
+}
+
+/* Wider than this, the board is better beside its text than filling the window. */
+@media (max-width: 560px) {
+  .watch-one { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+}
+
+/* ======= Short windows ===================== */
+
+/* Such as a phone on its side. There's no room for bars that stay put. */
+@media (max-height: 500px) and (orientation: landscape) {
+  header, nav { position: static; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 440px) {
+  #app { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+  header { height: 44px; border: 0; }
+  nav { height: 48px; padding: 0 4px; }
+}
+
+/* ======= Forced colors ===================== */
+
+/* The visitor's own few colors replace the site's, and hide what is only a color. */
+@media (forced-colors: active) {
+  :is(.dot, .win, .bar, .stand, .sw) :is(i, em), .dot, .win div, .bar, .on-board { forced-color-adjust: none; }
+  button, .button { border: 1px solid; }
+  .go, nav [aria-current=page], [aria-pressed=true], [role=tab][aria-selected=true] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
 }

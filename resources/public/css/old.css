@@ -26,10 +26,12 @@
 .old button {
   background-color: #10101a;
   border: 1px solid #333340;
+  border-radius: 0;
   color: #cccccc;
   font-family: var(--mono);
   font-weight: normal;
   font-size: 13pt;
+  line-height: normal;
   padding: 0.5em 1em;
   cursor: pointer;
   transition: all 0.2s ease;

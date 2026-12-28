@@ -7,7 +7,7 @@ module.exports = defineConfig({
   testDir: 'e2e',
   // Runs of many games take a while
   timeout: 300000,
-  use: {baseURL: `http://localhost:${port}`},
+  use: {baseURL: `http://localhost:${port}`, screenshot: 'only-on-failure'},
   webServer: {
     command: `node e2e/server.js ${port}`,
     url: `http://localhost:${port}`

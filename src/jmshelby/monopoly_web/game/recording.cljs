@@ -25,6 +25,7 @@
      :cells  (mapv :cell-residency players)
      :cash   (of-players-still-in :cash)
      :worth  (of-players-still-in #(+ (:cash %) (util/player-property-sell-worth state (:id %))))
+     :out    (into #{} (keep-indexed (fn [seat player] (when-not (playing? player) seat))) players)
      :owners (into {}
                    (for [[seat {:keys [properties]}] (map-indexed vector players)
                          [property {:keys [house-count]}] properties]
