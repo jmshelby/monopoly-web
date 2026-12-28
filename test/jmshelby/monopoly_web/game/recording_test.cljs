@@ -4,6 +4,7 @@
    [clojure.edn :as edn]
    [clojure.string :as str]
    [jmshelby.monopoly.core :as core]
+   [jmshelby.monopoly.definitions :as defs]
    [jmshelby.monopoly.util :as util]
    [jmshelby.monopoly-web.game.play :as play]
    [jmshelby.monopoly-web.game.recording :as rec]
@@ -334,6 +335,71 @@
         all (rec/landings moves (:tx (last frames)))]
     (is (= (count moves) (reduce + all)))
     (is (= 40 (count all)))))
+
+(defn- route
+  "The route of a turn that starts on one square, and has these moves."
+  [from moves & [jailed?]]
+  (rec/route {:frames [{:tx 3 :player 1 :cells [0 from] :jail #{}}
+                       {:tx 9 :player 0 :cells [(or (peek moves) 0) from] :jail (if jailed? #{0} #{})}]
+              ;; The first is from the turn before, and the last from the one after
+              :moves  (-> [[3 from]]
+                          (into (map-indexed (fn [i cell] [(+ 4 i) cell])) moves)
+                          (conj [10 39]))}
+             1))
+
+(deftest routes-go-around-the-board
+  (testing "through every square"
+    (is (= [0 1 2 3 4 5] (route 0 [5]))))
+  (testing "in the order of the moves, when a card moves a player on"
+    (is (= [0 1 2 3 4 5 6 7 8 9 10 11] (route 0 [7 11]))))
+  (testing "backwards for Go Back 3 Spaces"
+    (is (= [0 1 2 3 4 5 6 7 6 5 4] (route 0 [7 4]))))
+  (testing "but straight to Jail"
+    (is (= [0 1 2 10] (route 0 [2 10] true)))
+    (is (= [0 10] (route 0 [10] true))))
+  (testing "which visitors aren't sent to"
+    (is (= [0 1 2 3 4 5 6 7 8 9 10] (route 0 [10]))))
+  (testing "nowhere without a move"
+    (is (nil? (route 0 [])))
+    (is (nil? (rec/route {:frames [{:tx 3 :player 0 :cells [3] :jail #{}}] :moves [[2 3]]} 0)))))
+
+(deftest routes-pass-go
+  (is (= [37 38 39 0 1 2]
+         (rec/route {:frames [{:tx 1 :player 0 :cells [37] :jail #{}} {:tx 3 :player 0 :cells [2] :jail #{}}]
+                     :moves  [[1 37] [3 2]]}
+                    1))))
+
+(deftest only-go-back-3-spaces-looks-like-going-back
+  (let [cells     (:cells defs/board)
+        where     (fn [k v] (first (keep-indexed #(when (= v (k %2)) %1) cells)))
+        distances (for [{:keys [deck] [style target] :card.move/cell} (:cards defs/board)
+                        :when (#{:type :property} style)
+                        [from cell] (map-indexed vector cells)
+                        :when (and (= :card (:type cell)) (= deck (:name cell)))]
+                    (mod (- (where (if (= :type style) :type :name) target) from) 40))]
+    (is (= [[:back 3]] (filter #(= :back (first %)) (keep :card.move/cell (:cards defs/board)))))
+    (is (< 15 (count distances)))
+    (is (not-any? #{37} distances))))
+
+(deftest routes-of-whole-games
+  (let [turns (for [{{:keys [frames moves] :as recording} :recording} @games
+                    index (range 1 (count frames))
+                    :let [{:keys [player cells jail tx]} (nth frames index)
+                          before (nth frames (dec index))
+                          route  (rec/route recording index)]]
+                {:route route :from (nth (:cells before) player) :to (nth cells player)
+                 :jailed? (contains? jail player) :moved? (boolean (some #(< (:tx before) (first %) (inc tx)) moves))})]
+    (is (every? #(= (:moved? %) (some? (:route %))) turns))
+    (doseq [{:keys [route from to jailed?]} turns
+            :when route
+            :let [jumps (remove (fn [[a b]] (#{1 39} (mod (- b a) 40))) (partition 2 1 route))]]
+      (is (= [from to] [(first route) (peek route)]))
+      (is (or (empty? jumps)
+              (and jailed? (= 1 (count jumps)) (= (last jumps) (take-last 2 route))))
+          (str route)))
+    (testing "with some of each kind"
+      (is (some #(and (:route %) (:jailed? %)) turns))
+      (is (some #(some (fn [[a b]] (= 39 (mod (- b a) 40))) (partition 2 1 (:route %))) turns)))))
 
 (deftest frames-by-transaction
   (let [frames [{:tx 2} {:tx 5} {:tx 9}]]

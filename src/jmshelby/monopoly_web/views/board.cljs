@@ -3,6 +3,8 @@
   as 0, and go clockwise from the bottom right corner."
   (:require
    [clojure.string :as str]
+   [reagent.core :as r]
+   [reagent.dom :as rdom]
    [jmshelby.monopoly.definitions :as defs]
    [jmshelby.monopoly-web.labels :as labels]
    [jmshelby.monopoly-web.views.parts :as parts]))
@@ -205,6 +207,64 @@
        lines
        [text (spot number depth 0) size nil lines])]))
 
+;; ======= Tokens ==============================
+
+(defn- token-place
+  "token-spot, at the depth where tokens go on this square."
+  [square seat total heat?]
+  (token-spot square (:token-depth (squares square)) seat total heat?))
+
+(defn walk-keyframes
+  "The animation of a token that goes over the squares of a route, at an even
+  speed. It's drawn on the last square, so its places are relative to that.
+  Nil if it doesn't go anywhere."
+  [route seat total heat?]
+  (let [points      (for [square route] (vec (take 2 (token-place square seat total heat?))))
+        [to-x to-y] (last points)
+        distances   (reductions + 0 (map (fn [[ax ay] [bx by]] (js/Math.hypot (- bx ax) (- by ay)))
+                                         points (rest points)))
+        length      (last distances)]
+    (when (pos? length)
+      (for [[[x y] distance] (map vector points distances)]
+        {:transform (str "translate(" (- x to-x) "px, " (- y to-y) "px)")
+         :offset    (/ distance length)}))))
+
+;; In milliseconds. Less than a turn takes at normal speed.
+(def ^:private walk-time 300)
+
+(defn- walk! [element keyframes]
+  ;; The style for less motion doesn't reach animations that are started here
+  (when-not (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))
+    (.animate element (clj->js keyframes) #js {:duration walk-time})))
+
+(defn- token
+  "A player's token. When the next turn comes with a route, it walks there."
+  [_]
+  (let [walking (atom nil)]
+    (r/create-class
+     {:display-name "token"
+      :component-did-update
+      (fn [this [_ before]]
+        (let [{:keys [turn route seat total heat?]} (r/props this)]
+          (when (not= turn (:turn before))
+            (some-> ^js @walking .cancel)
+            (reset! walking (when-let [keyframes (and (= turn (some-> (:turn before) inc))
+                                                      (walk-keyframes route seat total heat?))]
+                              (walk! (rdom/dom-node this) keyframes))))))
+      :reagent-render
+      (fn [{:keys [cell seat total heat? player jailed?]}]
+        (let [{:keys [name color]} player
+              [x y r]              (token-place cell seat total heat?)]
+          [:g
+           [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
+            [:title name]]
+           ;; Bars
+           (when jailed?
+             [:path {:d (str "M" (- x 4) " " (- y r) "v" (* 2 r) "M" (+ x 4) " " (- y r) "v" (* 2 r))
+                     :stroke "#0c1a15" :stroke-width 3}])]))})))
+
+;; ======= The board ===========================
+
 (defn- heat-key [most]
   [:<>
    (into [:<>]
@@ -237,8 +297,10 @@
   "The board after a turn. frame is a frame of a recording with :owners as the
   map of who owns what, or nil for an empty board. heat is how often each
   square was landed on, to color the squares by it, or nil. With turn, screen
-  readers say which turn it is, and with turns, of how many."
-  [{:keys [frame players heat] :as options}]
+  readers say which turn it is, and with turns, of how many. route is every
+  square that the player whose turn it was went over, if they should be seen
+  walking there from the turn before."
+  [{:keys [frame players heat turn route] :as options}]
   (let [most (when heat (max 1 (apply max heat)))]
     [:svg.board {:viewBox "0 0 700 700" :role "img" :aria-label (summary options)}
      ;; The titles are for a mouse resting on a square, not to be read out one by one
@@ -251,14 +313,14 @@
       (when heat [heat-key most])
       (when frame
         (into [:<>]
-              (for [[seat {:keys [name color]}] (map-indexed vector players)
-                    :when (not (contains? (:out frame) seat))
-                    :let [cell    (nth (:cells frame) seat)
-                          [x y r] (token-spot cell (:token-depth (squares cell)) seat (count players) (some? heat))]]
-                [:<> {:key seat}
-                 [:circle {:cx x :cy y :r r :fill (parts/seat-color color) :stroke "#0c1a15" :stroke-width 3}
-                  [:title name]]
-                 ;; Bars
-                 (when (contains? (:jail frame) seat)
-                   [:path {:d (str "M" (- x 4) " " (- y r) "v" (* 2 r) "M" (+ x 4) " " (- y r) "v" (* 2 r))
-                           :stroke "#0c1a15" :stroke-width 3}])])))]]))
+              (for [[seat player] (map-indexed vector players)
+                    :when (not (contains? (:out frame) seat))]
+                ^{:key seat}
+                [token {:cell    (nth (:cells frame) seat)
+                        :seat    seat
+                        :total   (count players)
+                        :heat?   (some? heat)
+                        :player  player
+                        :jailed? (contains? (:jail frame) seat)
+                        :turn    turn
+                        :route   (when (= seat (:player frame)) route)}])))]]))
