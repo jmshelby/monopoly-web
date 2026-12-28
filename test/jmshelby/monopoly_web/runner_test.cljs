@@ -12,7 +12,6 @@
   atom keeps all of them, first to last."
   [workers]
   (fn [on-message on-error]
-    (is (not-any? #(deref (:alive? %)) @workers) "a worker is ended before the next one starts")
     (let [worker {:reply! #(on-message (pr-str %))
                   :break! #(on-error #js {:message "broken"})
                   :alive? (atom true)
@@ -22,27 +21,34 @@
        :terminate! #(reset! (:alive? worker) false)})))
 
 (defn- busy-spawn
-  "Like fake-spawn, but its workers do their job by themselves. The result of
-  a game is its seed."
-  [workers]
-  (let [spawn (fake-spawn workers)]
-    (fn [on-message on-error]
-      (let [controls         (spawn on-message on-error)
-            {:keys [reply!]} (peek @workers)]
-        (js/setTimeout #(reply! {:type :ready :version version/id}))
-        (update controls :post!
-                (fn [post!]
-                  (fn [text]
-                    (post! text)
-                    (js/setTimeout
-                     (fn []
-                       (doseq [seed (:seeds (edn/read-string text))]
-                         (reply! {:type :result :value seed}))
-                       (reply! {:type :finished}))))))))))
+  "Like fake-spawn, but its workers play their games by themselves, one at a
+  time. The result of a game is its seed. A game takes (game-ms n) at worker n."
+  ([workers] (busy-spawn (constantly 0) workers))
+  ([game-ms workers]
+   (let [spawn (fake-spawn workers)]
+     (fn [on-message on-error]
+       (let [controls         (spawn on-message on-error)
+             {:keys [reply!]} (peek @workers)
+             ms               (game-ms (dec (count @workers)))
+             last-game        (atom (js/Promise.resolve))]
+         (js/setTimeout #(reply! {:type :ready :version version/id}))
+         (update controls :post!
+                 (fn [post!]
+                   (fn [text]
+                     (post! text)
+                     (swap! last-game
+                            (fn [promise]
+                              (-> promise
+                                  (.then #(js/Promise. (fn [resolve] (js/setTimeout resolve ms))))
+                                  (.then (fn []
+                                           (reply! {:type :result :value (:seed (edn/read-string text))})
+                                           ;; Not a promise for the next game, which waits for this one
+                                           nil)))))))))))))
 
 (defn- start
-  "Start a run with pretend workers. Its :events are everything it hands
-  over, in order: [:results vector] or [:end map]."
+  "Start a run with pretend workers, one unless :max-workers says otherwise.
+  Its :events are everything it hands over, in order: [:results vector] or
+  [:end map]."
   [opts]
   (let [workers (atom [])
         events  (atom [])]
@@ -53,16 +59,26 @@
                                      :on-end     #(swap! events conj [:end %])
                                      :prepare    #(js/Promise.resolve)
                                      :spawn      ((:spawn opts fake-spawn) workers)
+                                     :max-workers 1
                                      :flush-ms   5}
                                     (dissoc opts :spawn)))}))
 
+(defn- reply-from!
+  "Have the run's nth worker send these messages."
+  [{:keys [workers]} n & messages]
+  (run! (:reply! (nth @workers n)) messages))
+
 (defn- reply!
-  "Have the run's latest worker send these messages."
-  [{:keys [workers]} & messages]
-  (run! (:reply! (peek @workers)) messages))
+  "Have the run's first worker send these messages."
+  [run & messages]
+  (apply reply-from! run 0 messages))
+
+(defn- seeds
+  "The games each worker got, by seed."
+  [{:keys [workers]}]
+  (mapv #(mapv :seed @(:jobs %)) @workers))
 
 (def ^:private ready {:type :ready :version version/id})
-(def ^:private finished {:type :finished})
 (defn- result [value] {:type :result :value value})
 
 (defn- alive [{:keys [workers]}]
@@ -101,33 +117,90 @@
 
 ;; ======= Runs ================================
 
-(deftest replaces-the-worker-every-50-games
+(deftest every-game-is-played-once
   (async test-done
     (let [job {:kind :games :players [{:id "a"}] :seeds (range 120) :code "x"}
-          run (start {:job job :spawn busy-spawn})]
+          run (start {:job job :spawn busy-spawn :max-workers 4})]
       (in-order test-done
         #(wait-for-end run)
         #(wait 20)
         (fn []
-          (let [jobs (map (comp deref :jobs) @(:workers run))]
-            (is (= [1 1 1] (map count jobs)))
-            (is (= [50 50 20] (map (comp count :seeds first) jobs)))
-            (is (every? #(= (dissoc job :seeds) (dissoc (first %) :seeds)) jobs)))
-          (is (= (range 120) (results run)))
+          (is (= 4 (count @(:workers run))))
+          (is (= (range 120) (sort (apply concat (seeds run)))))
+          (is (= (range 120) (sort (results run))))
+          (is (every? #(= {:kind :game :players [{:id "a"}] :code "x"} (dissoc % :seed))
+                      (mapcat (comp deref :jobs) @(:workers run))))
           (is (= [done] (ends run)))
           (is (= [:end done] (peek @(:events run))))
           (is (zero? (alive run))))))))
 
+(deftest a-worker-gets-one-game-at-a-time
+  (async test-done
+    (let [run (start {:max-workers 2 :job {:kind :games :players [] :seeds [1 2 3 4]}})]
+      (in-order test-done
+        #(wait 0)
+        (fn []
+          (is (= [[] []] (seeds run)) "no games before a worker is ready")
+          (reply-from! run 1 ready)
+          (is (= [[] [1]] (seeds run)) "without waiting for the other worker")
+          (reply-from! run 1 {:type :progress})
+          (is (= [[] [1]] (seeds run)))
+          (reply-from! run 1 (result 1))
+          (is (= [[] [1 2]] (seeds run)))
+          (reply-from! run 0 ready)
+          (reply-from! run 1 (result 2))
+          (is (= [[3] [1 2 4]] (seeds run)))
+          (is (= 2 (alive run)))
+          (reply-from! run 1 (result 4))
+          (is (= 1 (alive run)) "nothing left for it to do")
+          (is (empty? (ends run)))
+          (reply-from! run 0 (result 3))
+          (is (= [1 2 4 3] (results run)))
+          (is (= [done] (ends run)))
+          (is (zero? (alive run))))))))
+
+(deftest faster-workers-play-more-games
+  (async test-done
+    (let [run (start {:job         {:kind :games :players [] :seeds (range 30)}
+                      :max-workers 2
+                      :spawn       (partial busy-spawn [1 40])})]
+      (in-order test-done
+        #(wait-for-end run)
+        (fn []
+          (let [[fast slow] (map count (seeds run))]
+            (is (= 30 (+ fast slow)))
+            (is (< (* 2 slow) fast))))))))
+
+(deftest never-more-workers-than-games
+  (async test-done
+    (let [run (start {:job {:kind :games :players [] :seeds [1 2]} :max-workers 9})]
+      (in-order test-done
+        #(wait 0)
+        (fn []
+          (is (= 2 (count @(:workers run))))
+          (reply-from! run 0 ready (result 1) (result 2))
+          (is (= [done] (ends run)) "doesn't wait for a worker that's still starting")
+          (is (zero? (alive run))))))))
+
+(deftest how-many-workers
+  (is (= 9 (runner/pool-size 10 false)))
+  (is (= 63 (runner/pool-size 64 false)))
+  (is (= 1 (runner/pool-size 2 false)))
+  (is (= 1 (runner/pool-size 1 false)))
+  (is (= 1 (runner/pool-size nil false)) "the browser doesn't say")
+  (is (= 2 (runner/pool-size 8 true)))
+  (is (= 1 (runner/pool-size 2 true))))
+
 (deftest watching-takes-one-worker
   (async test-done
     (let [job {:kind :watch :players [{:id "a"}] :seed 7}
-          run (start {:job job})]
+          run (start {:job job :max-workers 9})]
       (in-order test-done
         #(wait 0)
         (fn []
           (reply! run ready)
           (is (= [job] @(:jobs (first @(:workers run)))))
-          (reply! run {:type :progress} {:type :progress} (result {:frames []}) finished)
+          (reply! run {:type :progress} {:type :progress} (result {:frames []}))
           (is (= [[:results [{:frames []}]] [:end done]] @(:events run)))
           (is (= 1 (count @(:workers run))))
           (is (zero? (alive run))))))))
@@ -143,7 +216,7 @@
 
 (deftest results-are-batched
   (async test-done
-    (let [run (start {:flush-ms 20})]
+    (let [run (start {:flush-ms 20 :job {:kind :games :players [] :seeds (range 20)}})]
       (in-order test-done
         #(wait 0)
         (fn []
@@ -173,7 +246,7 @@
           ((:stop! run))
           (is (= [[:results [:a :b :c]] [:end stopped]] @(:events run)))
           (is (zero? (alive run)))
-          (reply! run (result :d) finished {:type :error :message "bad" :line 1})
+          (reply! run (result :d) {:type :error :message "bad" :line 1})
           ((:break! (first @(:workers run))))
           ((:stop! run)))
         #(wait 30)
@@ -228,7 +301,7 @@
 (deftest the-end-comes-once-even-if-the-page-has-errors
   (async test-done
     (let [endings {:stopped #((:stop! %))
-                   :done    #(reply! % finished)
+                   :done    #(reply! % (result :b))
                    :failed  #(reply! % {:type :error :message "bad" :line 1})}
           start   (fn [throws]
                     (let [events (atom [])
@@ -237,7 +310,10 @@
                                      (swap! events conj [kind value])
                                      (when (throws kind)
                                        (throw (js/Error. "a mistake on the page")))))]
-                      (assoc (start {:on-results (note :results) :on-end (note :end) :flush-ms 10000})
+                      (assoc (start {:job        {:kind :games :players [] :seeds [1 2]}
+                                     :on-results (note :results)
+                                     :on-end     (note :end)
+                                     :flush-ms   10000})
                              :events events)))
           runs    (doall (for [status (keys endings)
                                throws [#{:results} #{:end} #{:results :end}]]
@@ -249,7 +325,8 @@
             (testing (str status " when these throw: " throws)
               (reply! run ready (result :a))
               (ignoring-errors #((endings status) run))
-              (is (= [:results [:a]] (first @(:events run))))
+              (is (= (if (= :done status) [:a :b] [:a]) (results run)))
+              (is (= :results (ffirst @(:events run))))
               (is (= [status] (map :status (ends run))))
               (is (zero? (alive run)))
               (ignoring-errors (:stop! run))
@@ -270,7 +347,7 @@
                   (test-done))
         #(wait 0)
         (fn []
-          (reply! lab ready (result :a) {:type :error :message "bad" :line 4} (result :b) finished)
+          (reply! lab ready (result :a) {:type :error :message "bad" :line 4} (result :b))
           (reply! broken ready (result :a))
           ((:break! (first @(:workers broken))))
           (reply! outdated {:type :ready :version "another"}))
@@ -313,24 +390,62 @@
           (is (zero? (alive silent)))
           (is (zero? (alive slow))))))))
 
+(deftest a-busy-worker-does-not-hide-a-stuck-one
+  (async test-done
+    (let [run (start {:job         {:kind :games :players [] :seeds (range 500)}
+                      :max-workers 2 :tick-ms 5 :max-ticks 6})
+          keep-busy (fn keep-busy []
+                      (when (empty? (ends run))
+                        (reply-from! run 0 (result :a))
+                        (js/setTimeout keep-busy 5)))]
+      (in-order test-done
+        #(wait 0)
+        (fn []
+          (reply-from! run 0 ready)
+          (reply-from! run 1 ready)
+          (keep-busy))
+        #(wait-for-end run)
+        (fn []
+          (is (= [stuck] (ends run)))
+          (is (zero? (alive run))))))))
+
 (deftest a-worker-that-is-still-starting-is-not-stuck
   (async test-done
-    (let [run (start {:tick-ms 2 :max-ticks 2 :batch-size 1})]
+    (let [run (start {:tick-ms 2 :max-ticks 2})]
       (in-order test-done
         #(wait 0)
         #(wait 40)
         (fn []
           (is (empty? @(:events run)))
-          (reply! run ready (result :a) finished)
-          (is (= 2 (count @(:workers run)))))
-        #(wait 40)
+          (reply! run ready))
+        #(wait-for-end run)
+        #(is (= [stuck] (ends run)))))))
+
+(deftest every-worker-ends-with-the-run
+  (async test-done
+    (let [endings {:stopped #((:stop! %))
+                   :failed  #(reply-from! % 1 {:type :error :message "bad" :line 1})}
+          runs    (doall (for [status (keys endings)]
+                           [status (start {:max-workers 3})]))]
+      (in-order test-done
+        #(wait 0)
         (fn []
-          (is (empty? (ends run)) "the count starts again with the next worker")
-          ((:stop! run)))))))
+          (doseq [[status run] runs]
+            (testing status
+              (reply-from! run 0 ready (result :a))
+              (reply-from! run 1 ready)
+              (is (= 3 (alive run)))
+              ((endings status) run)
+              (is (zero? (alive run)))
+              (reply-from! run 0 (result :b))
+              (reply-from! run 1 {:type :error :message "again" :line 2})
+              (reply-from! run 2 ready)
+              (is (= [:a] (results run)))
+              (is (= [status] (map :status (ends run)))))))))))
 
 (deftest any-message-shows-that-a-game-is-not-stuck
   (async test-done
-    (let [run          (start {:tick-ms 10 :max-ticks 10})
+    (let [run          (start {:tick-ms 10 :max-ticks 10 :job {:kind :games :players [] :seeds (range 20)}})
           keep-sending (fn [message]
                          (fn []
                            (reduce (fn [so-far _]
@@ -349,7 +464,7 @@
 
 (deftest sleeping-is-not-a-timeout
   (async test-done
-    (let [run      (start {:tick-ms 10 :max-ticks 20})
+    (let [run      (start {:tick-ms 10 :max-ticks 20 :job {:kind :games :players [] :seeds [1]}})
           date-now js/Date.now
           perf-now js/performance.now
           hour     (* 60 60 1000)]
@@ -367,7 +482,7 @@
         #(wait 40)
         (fn []
           (is (empty? (ends run)))
-          (reply! run (result :a) finished)
+          (reply! run (result :a))
           (is (= [[:results [:a]] [:end done]] @(:events run))))))))
 
 ;; ======= The worker's script =================
@@ -393,7 +508,7 @@
                            (script "play()")])
           prepare   #(.then (runner/prepare!) (constantly :ready) (constantly :failed))
           run-games #(let [run (start {:prepare runner/prepare! :spawn busy-spawn
-                                       :batch-size 3 :job {:kind :games :players [] :seeds (range %)}})]
+                                       :max-workers 2 :job {:kind :games :players [] :seeds (range %)}})]
                        (.then (wait-for-end run) (constantly run)))]
       (set! js/globalThis.fetch
             (fn [address]
@@ -425,7 +540,7 @@
         #(js/Promise.all #js [(prepare) (prepare)])
         #(is (= [:ready :ready] (js->clj %)))
         #(is (= 7 (count @asked-for)))
-        #(js/Promise.all #js [(run-games 5) (run-games 2)])
+        #(js/Promise.all #js [(run-games 5) (run-games 1)])
         (fn [runs]
           (is (= [2 1] (map #(count @(:workers %)) runs)))
           (is (= [[done] [done]] (map ends runs)))

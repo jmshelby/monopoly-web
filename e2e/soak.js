@@ -1,18 +1,43 @@
-// Plays two showdowns of 750 games in a row in one tab, and checks that its
-// memory stays under 1.5 GB. It takes 15 to 30 minutes, so it isn't part of
-// the browser tests. Needs a release build, and Linux or macOS:
+// Plays big runs in one tab, and shows how fast they go, how much memory the
+// tab uses, and how long the page is too busy to react. Fails if the memory
+// goes over 500 MB, plus 150 MB for each worker. It isn't part of the browser tests. Needs a release build,
+// and Linux or macOS:
 //   npm run release && node e2e/soak.js
+//
+// Options, with what they are if left out:
+//   --games 750       games in a run: 25, 100, 250, 500 or 750 (any number in the Lab)
+//   --runs 2          runs, one after another
+//   --workers         at most this many workers (left out: what the site picks)
+//   --table ordinary  or heavy: six players, whose games take the longest
+//   --lab             play the starter player in the Lab instead of a showdown
 const {execFileSync, spawn} = require('child_process')
 const path = require('path')
+const {parseArgs} = require('util')
 const {chromium} = require('playwright')
 
+const {values: options} = parseArgs({
+  options: {
+    games: {type: 'string', default: '750'},
+    runs: {type: 'string', default: '2'},
+    workers: {type: 'string'},
+    table: {type: 'string', default: 'ordinary'},
+    lab: {type: 'boolean', default: false}
+  }
+})
 const port = process.env.E2E_PORT || 18528
-const games = 750
-const limit = 1500 // MB
+const games = Number(options.games)
+const limit = workers => 500 + 150 * workers // MB
+
+const strategies = {
+  ordinary: ['steady', 'cautious', 'impulsive', 'shark'],
+  heavy: ['railroad-baron', 'railroad-baron', 'railroad-baron', 'railroad-baron', 'cautious', 'cautious']
+}[options.table]
+const table = `[${strategies.map((strategy, i) =>
+  `{:id "p${i}" :name "Player ${i + 1}" :color ${i} :strategy :${strategy} :settings {}}`).join(' ')}]`
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-// The page and its worker share a process
+// The page and its workers share a process
 const memory = async browser => {
   const {processInfo} = await browser.send('SystemInfo.getProcessInfo')
   const ids = processInfo.filter(({type}) => type === 'renderer').map(({id}) => id)
@@ -20,46 +45,68 @@ const memory = async browser => {
   return Math.max(...sizes.trim().split(/\s+/).map(size => Math.round(size / 1024)))
 }
 
-const play = async (page, browser, start) => {
+// Runs in the page before anything else does
+const prepare = ({tableKey, table, workers}) => {
+  localStorage.setItem(tableKey, table)
+  if (workers) Object.defineProperty(navigator, 'hardwareConcurrency', {value: workers + 1})
+  window.busy = []
+  new PerformanceObserver(list => window.busy.push(...list.getEntries().map(({duration}) => duration)))
+    .observe({type: 'longtask'})
+}
+
+const play = async (page, browser, click) => {
+  await page.evaluate(() => { window.busy = [] })
   const started = Date.now()
   let peak = 0
   let next = 0
-  await page.getByRole('button', {name: start}).click()
+  let most = 0
+  await click()
   await page.getByRole('progressbar').waitFor()
   for (;;) {
     const done = await page.evaluate(() =>
       document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'))
+    if (!done) break
     const now = await memory(browser)
     peak = Math.max(peak, now)
-    if (peak > limit) throw new Error(`The tab uses ${peak} MB after ${done} games`)
-    if (!done) break
+    most = Math.max(most, page.workers().length)
+    if (peak > limit(most)) throw new Error(`The tab uses ${peak} MB after ${done} games`)
     if (Number(done) >= next) {
-      console.log(`${done} games: ${now} MB, ${peak} MB at most, ${Math.round((Date.now() - started) / 1000)} s`)
-      next += 50
+      console.log(`${done} games: ${now} MB, ${peak} MB at most, ${((Date.now() - started) / 1000).toFixed(1)} s`)
+      next += games / 5
     }
-    await sleep(500)
+    await sleep(100)
   }
-  await page.getByText(`${games}games played`).waitFor({timeout: 5000})
-  console.log(`All ${games} games finished in ${Math.round((Date.now() - started) / 1000)} s, ${peak} MB at most`)
+  const ms = Date.now() - started
+  await page.getByText(options.lab ? /^Your player won/ : `${games}games played`).first().waitFor({timeout: 5000})
+  const busy = await page.evaluate(() => window.busy)
+  console.log(`All ${games} games finished in ${(ms / 1000).toFixed(1)} s with ${most} workers: ` +
+    `${(1000 * games / ms).toFixed(1)} games a second, ${peak} MB at most. ` +
+    `The page was busy for over 50 ms ${busy.length} times, ${Math.round(Math.max(0, ...busy))} ms at most.`)
 }
 
 const main = async () => {
   const server = spawn(process.execPath, [path.join(__dirname, 'server.js'), port], {stdio: 'inherit'})
-  const chrome = await chromium.launch()
+  let chrome
   try {
+    chrome = await chromium.launch()
     await sleep(1000)
     const page = await chrome.newPage({viewport: {width: 1440, height: 900}})
+    await page.addInitScript(prepare, {tableKey: 'table', table, workers: Number(options.workers)})
     const crashed = new Promise((_, reject) => page.on('crash', () => reject(new Error('The tab crashed'))))
     const browser = await chrome.newBrowserCDPSession()
     const soak = async () => {
-      await page.goto(`http://localhost:${port}/showdown`)
-      await page.getByRole('button', {name: String(games), exact: true}).click()
-      await play(page, browser, `Run ${games} games`)
-      await play(page, browser, 'Run it again')
+      await page.goto(`http://localhost:${port}/${options.lab ? 'lab' : 'showdown'}`)
+      if (options.lab) await page.getByLabel('Games').fill(String(games))
+      else await page.getByRole('button', {name: String(games), exact: true}).click()
+      const start = options.lab ? 'Run' : `Run ${games} games`
+      for (let run = 0; run < Number(options.runs); run++) {
+        const name = run && !options.lab ? 'Run it again' : start
+        await play(page, browser, () => page.getByRole('button', {name, exact: true}).click())
+      }
     }
     await Promise.race([soak(), crashed])
   } finally {
-    await chrome.close()
+    await chrome?.close()
     server.kill()
   }
 }

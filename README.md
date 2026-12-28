@@ -28,7 +28,7 @@ npm test         # unit tests, in Node
 
 npx playwright install chromium    # once
 npm run release && npm run e2e     # browser tests, on the built site
-node e2e/soak.js                   # memory during two runs of 750 games, 15 to 30 minutes
+node e2e/soak.js                   # speed and memory of two runs of 750 games; options are in the file
 ```
 
 ## Adding a strategy
@@ -48,10 +48,12 @@ node e2e/soak.js                   # memory during two runs of 750 games, 15 to 
 
 A strategy can also have settings, which visitors can change for each player. It then has `:settings` and `:make-decide` instead of `:decide`. The namespace's docstring says how.
 
-## Why the worker is replaced every 50 games
+## How a big run is shared
 
-The engine has caches that grow with every game and are never emptied, by about 5 MB a game. One worker for a long run would use up the tab's memory. Ending a worker frees it, so `runner.cljs` ends it after 50 games and carries on with a new one. There's never more than one at a time, and visitors see a single run.
+`runner.cljs` starts several workers, one fewer than the computer has cores, and at most two on a phone or tablet. Each worker gets a new game as soon as it finishes one, so faster cores play more games. When there are no games left, each worker is ended, which frees its memory.
+
+Results come in the order the games finish, not the order of their seeds. A seed still always gives the same game.
 
 ## Known limitation
 
-A player in the Lab can't remember anything for longer than 50 games, because its code starts again with each new worker. Something like a tally in an atom goes back to where it started.
+A player in the Lab can't remember anything from one game to the next, because its code starts again for every game. Something like a tally in an atom goes back to where it started.

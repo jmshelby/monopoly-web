@@ -32,9 +32,7 @@
       [:button {:type         "button"
                 :aria-pressed (= games chosen)
                 :on-click     #(re-frame/dispatch [::events/set-games games])}
-       games])]
-   (when (>= chosen 500)
-     [:p.sm.warn parts/big-run-warning])])
+       games])]])
 
 (defn- setup-screen [{:keys [games results]}]
   (let [can-run? @(re-frame/subscribe [::subs/can-run?])]

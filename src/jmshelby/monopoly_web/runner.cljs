@@ -1,7 +1,10 @@
 (ns jmshelby.monopoly-web.runner
-  "Runs games in the background, so the page stays smooth. The engine's
-  caches grow with every game, and only ending a worker frees that memory,
-  so a long run goes through several workers, one after another."
+  "Runs games in the background, so the page stays smooth. A long run is
+  shared by several workers. Each gets a new game as soon as it's done with
+  one, so faster ones play more of them.
+
+  The plan is to divide the work with core.async channels one day:
+  https://github.com/jmshelby/monopoly-web/issues/20"
   (:require
    [clojure.edn :as edn]
    [jmshelby.monopoly-web.config :as config]
@@ -53,31 +56,41 @@
 
 ;; ======= Runs ================================
 
-(defn- batches
-  "The jobs for each worker of a run, in order."
-  [{:keys [kind seeds] :as job} batch-size]
+(defn pool-size
+  "How many workers to use at most, on a device with this many cores. One
+  core is left for the page. Phones and tablets have less memory, and get
+  hot."
+  [cores touch?]
+  (cond-> (max 1 (dec cores))
+    touch? (min 2)))
+
+(defn- default-pool-size []
+  (pool-size js/navigator.hardwareConcurrency
+             (.-matches (js/matchMedia "(pointer: coarse)"))))
+
+(defn- games
+  "What the workers of a run have to do, one message each."
+  [{:keys [kind seeds] :as job}]
   (case kind
-    :games (map #(assoc job :seeds (vec %)) (partition-all batch-size seeds))
+    :games (map #(-> job (dissoc :seeds) (assoc :kind :game :seed %)) seeds)
     :watch [job]))
 
 (defn start!
-  "Run a job, one worker at a time. Returns a function that stops it.
+  "Run a job. Returns a function that stops it.
 
   on-results gets a vector of new results, a few times a second at most.
+  They come in the order the games finish.
   on-end gets {:status :message :line :reload?} once, after the last results.
   The status is :done, :stopped or :failed. With reload? true, no run can work
   until the page is loaded again."
-  [{:keys [job on-results on-end prepare spawn batch-size tick-ms max-ticks flush-ms]
-    :or   {prepare    prepare!
-           spawn      start-worker
-           batch-size 50
-           tick-ms    1000
-           max-ticks  30
-           flush-ms   250}}]
-  (let [run (atom {:batches     (batches job batch-size)
-                   :worker      nil
-                   :worker-id   nil   ; tells the current worker from ended ones
-                   :ticker      nil   ; interval that notices a stuck game
+  [{:keys [job on-results on-end prepare spawn max-workers tick-ms max-ticks flush-ms]
+    :or   {prepare   prepare!
+           spawn     start-worker
+           tick-ms   1000
+           max-ticks 30
+           flush-ms  250}}]
+  (let [run (atom {:queue       (into #queue [] (games job))  ; not given to a worker yet
+                   :workers     {}    ; id -> {:worker :playing? :ticker}, the ones that haven't ended
                    :results     []    ; not handed over yet
                    :flush-timer nil
                    :ended?      false})]
@@ -88,17 +101,17 @@
                 (when (seq results)
                   (on-results results))))
 
-            (end-worker! []
-              (let [{:keys [worker ticker]} @run]
+            (end-worker! [id]
+              (let [{:keys [worker ticker]} (get-in @run [:workers id])]
                 (js/clearInterval ticker)
-                (swap! run assoc :worker nil :worker-id nil :ticker nil)
+                (swap! run update :workers dissoc id)
                 (when worker
                   ((:terminate! worker)))))
 
             (end! [status & {:keys [message line reload?] :or {reload? false}}]
               (when-not (:ended? @run)
                 (swap! run assoc :ended? true)
-                (end-worker!)
+                (run! end-worker! (keys (:workers @run)))
                 (try
                   (flush!)
                   (finally
@@ -106,27 +119,40 @@
 
             ;; Ticks and not the time, because a phone that sleeps pauses the
             ;; worker and the ticks, but not the clock
-            (restart-ticks! []
-              (js/clearInterval (:ticker @run))
+            (restart-ticks! [id]
+              (js/clearInterval (get-in @run [:workers id :ticker]))
               (let [ticks (volatile! 0)]
-                (swap! run assoc :ticker
+                (swap! run assoc-in [:workers id :ticker]
                        (js/setInterval
                         #(when (= max-ticks (vswap! ticks inc))
                            (end! :failed :message "The run got stuck for 30 seconds, so it was stopped."))
                         tick-ms))))
 
-            (receive! [batch {:keys [type value version message line]}]
-              (restart-ticks!)
+            (next-game! [id]
+              (if-let [game (peek (:queue @run))]
+                (do
+                  (swap! run #(-> %
+                                  (update :queue pop)
+                                  (assoc-in [:workers id :playing?] true)))
+                  ((:post! (get-in @run [:workers id :worker])) (pr-str game)))
+                (do
+                  (end-worker! id)
+                  ;; Workers that are still starting aren't needed anymore
+                  (when-not (some :playing? (vals (:workers @run)))
+                    (end! :done)))))
+
+            (receive! [id {:keys [type value version message line]}]
+              (restart-ticks! id)
               (case type
                 :ready    (if (= version/id version)
-                            ((:post! (:worker @run)) (pr-str batch))
+                            (next-game! id)
                             (end! :failed :message "The site was updated. Reload the page and try again." :reload? true))
                 :progress nil
                 :result   (do
                             (swap! run update :results conj value)
                             (when-not (:flush-timer @run)
-                              (swap! run assoc :flush-timer (js/setTimeout flush! flush-ms))))
-                :finished (next-batch!)
+                              (swap! run assoc :flush-timer (js/setTimeout flush! flush-ms)))
+                            (next-game! id))
                 :error    (end! :failed :message message :line line)))
 
             (cannot-run! [^js error]
@@ -134,20 +160,24 @@
               (js/console.error (or (.-message error) error))
               (end! :failed :message "Couldn't run the games. Reload the page and try again." :reload? true))
 
-            (next-batch! []
-              (end-worker!)
-              (if-let [[batch & others] (seq (:batches @run))]
-                (let [id       (js-obj)
-                      current? #(identical? id (:worker-id @run))]
-                  (swap! run assoc :batches others :worker-id id)
-                  (try
-                    (let [worker (spawn #(when (current?) (receive! batch (edn/read-string %)))
-                                        #(when (current?) (cannot-run! %)))]
-                      (swap! run assoc :worker worker))
-                    (catch :default e
-                      (cannot-run! e))))
+            (add-worker! [id]
+              (let [current? #(contains? (:workers @run) id)]
+                (swap! run assoc-in [:workers id] {:playing? false})
+                (try
+                  (let [worker (spawn #(when (current?) (receive! id (edn/read-string %)))
+                                      #(when (current?) (cannot-run! %)))]
+                    (swap! run assoc-in [:workers id :worker] worker))
+                  (catch :default e
+                    (cannot-run! e)))))
+
+            (start-workers! []
+              (if-let [queue (not-empty (:queue @run))]
+                (doseq [id (range (min (or max-workers (default-pool-size))
+                                       (count queue)))
+                        :while (not (:ended? @run))]
+                  (add-worker! id))
                 (end! :done)))]
       (.then (prepare)
-             #(when-not (:ended? @run) (next-batch!))
+             #(when-not (:ended? @run) (start-workers!))
              #(end! :failed :message "Couldn't load the games. Check your connection and try again."))
       #(end! :stopped))))

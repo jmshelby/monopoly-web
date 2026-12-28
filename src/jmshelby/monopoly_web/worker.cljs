@@ -1,6 +1,6 @@
 (ns jmshelby.monopoly-web.worker
-  "Plays games in a background worker. The page sends it one job, and it
-  answers with each result as soon as it has it."
+  "Plays games in a background worker. The page sends one game at a time, and
+  gets its result."
   (:require
    [clojure.edn :as edn]
    [jmshelby.monopoly-web.game.play :as play]
@@ -21,19 +21,18 @@
           (f))))))
 
 (defn run-job!
-  "Plays a job's games, passing each message for the page to post!."
-  [{:keys [kind players seeds seed code]} post!]
+  "Plays a game, passing each message for the page to post!. Lab code is
+  compiled again for every game, so it can't remember anything from one game
+  to the next."
+  [{:keys [kind players seed code]} post!]
   (let [{:keys [decide error]} (when code (player-eval/compile-player code))
-        post-result!           (fn [value] (post! {:type :result :value value}))
         post-progress!         (at-most-every progress-ms #(post! {:type :progress}))]
-    (if error
-      (post! (assoc error :type :error))
-      (do
-        (case kind
-          :games (doseq [seed seeds]
-                   (post-result! (play/play-game players seed decide post-progress!)))
-          :watch (post-result! (recording/record players seed post-progress!)))
-        (post! {:type :finished})))))
+    (post! (if error
+             (assoc error :type :error)
+             {:type  :result
+              :value (case kind
+                       :game  (play/play-game players seed decide post-progress!)
+                       :watch (recording/record players seed post-progress!))}))))
 
 (defn init []
   (let [post-message (.bind js/self.postMessage js/self)

@@ -22,29 +22,29 @@
 (defn- replies [job]
   (remove #(= {:type :progress} %) (all-replies job)))
 
-(deftest plays-every-game-in-order
+(deftest plays-a-game
   (with-redefs [play/max-steps 30]
     (let [ps     (rest players)
-          posted (replies {:kind :games :players ps :seeds [3 1 2] :code nil})]
-      (is (= [:result :result :result :finished] (map :type posted)))
-      (is (= (map #(play/play-game ps % nil) [3 1 2])
-             (map :value (butlast posted))))
+          posted (replies {:kind :game :players ps :seed 3 :code nil})]
+      (is (= [{:type :result :value (play/play-game ps 3 nil)}] posted))
       (is (= posted (edn/read-string (pr-str posted)))))))
 
-(deftest lab-code-is-compiled-once-per-job
+(deftest lab-code-starts-fresh-every-game
   (with-redefs [play/max-steps 30]
-    (let [compile-player player-eval/compile-player
-          compiled       (atom 0)
-          code           "(defn decide [_ _ method _] (if (= method :take-turn) {:action :done} {:action :decline}))"]
-      (with-redefs [player-eval/compile-player (fn [code] (swap! compiled inc) (compile-player code))]
-        (let [posted (replies {:kind :games :players players :seeds [1 2 3] :code code})]
-          (is (= [:result :result :result :finished] (map :type posted)))
-          (is (= 1 @compiled)))))))
+    (let [job  {:kind :game :players players :seed 1
+                :code "(def calls (atom 0))
+                       (defn decide [_ _ method _]
+                         (when (< 40 (swap! calls inc)) (throw (ex-info \"It remembers\" {})))
+                         (if (= method :take-turn) {:action :done} {:action :decline}))"}
+          games (repeatedly 5 #(first (replies job)))]
+      (is (= :result (:type (first games))))
+      (is (not (:had-exception (:value (first games)))))
+      (is (apply = games)))))
 
 (deftest broken-lab-code-plays-nothing
   (is (= [{:type :error :message "Your code needs a function called decide." :line nil}]
-         (replies {:kind :games :players players :seeds [1 2] :code ""})))
-  (let [[reply & others] (replies {:kind :games :players players :seeds [1 2] :code "(def x 1)\n(defn decide [] (nope))"})]
+         (replies {:kind :game :players players :seed 1 :code ""})))
+  (let [[reply & others] (replies {:kind :game :players players :seed 1 :code "(def x 1)\n(defn decide [] (nope))"})]
     (is (empty? others))
     (is (= [:error 2] ((juxt :type :line) reply)))
     (is (re-find #"nope" (:message reply)))))
@@ -53,7 +53,7 @@
   (with-redefs [play/max-steps 30]
     (let [ps     (vec (rest players))
           posted (replies {:kind :watch :players ps :seed 5})]
-      (is (= [{:type :result :value (recording/record ps 5)} {:type :finished}] posted)))))
+      (is (= [{:type :result :value (recording/record ps 5)}] posted)))))
 
 (defn- with-clock
   "Run f with a clock that only moves by calling the function that f gets."
@@ -79,20 +79,20 @@
                                          ([_ _])
                                          ([_ _ on-turn] (take-turns on-turn) :game))]
           (doseq [job [{:kind :watch :players [] :seed 1}
-                       {:kind :games :players [] :seeds [1]}]]
+                       {:kind :game :players [] :seed 1}]]
             (testing (:kind job)
               (let [posted   (all-replies job)
                     progress (count (filter #(= {:type :progress} %) posted))]
                 (is (= {:type :progress} (first posted)))
                 (is (<= 10 progress 25) "in 5 seconds")
-                (is (= [{:type :result :value :game} {:type :finished}] (drop progress posted)))))))))))
+                (is (= [{:type :result :value :game}] (drop progress posted)))))))))))
 
 (deftest only-the-worker-can-post-to-the-page
   (let [posted  (atom [])
         listen  (atom nil)
         send!   (fn [job] (@listen #js {:data (pr-str job)}))
-        job     {:kind :games :players players :seeds [1]}
-        forge   "(js/self.postMessage \"{:type :finished}\")"]
+        job     {:kind :game :players players :seed 1}
+        forge   "(js/self.postMessage \"{:type :result :value 1}\")"]
     (set! js/globalThis.self #js {:postMessage      #(swap! posted conj (edn/read-string %))
                                   :addEventListener (fn [_ f] (reset! listen f))})
     (try
@@ -105,6 +105,6 @@
         (testing "during a game"
           (reset! posted [])
           (send! (assoc job :code (str "(defn decide [& _] " forge ")")))
-          (is (= [:result :finished] (remove #{:progress} (map :type @posted))))
+          (is (= [:result] (remove #{:progress} (map :type @posted))))
           (is (:had-exception (:value (first (filter #(= :result (:type %)) @posted)))))))
       (finally (js-delete js/globalThis "self")))))
