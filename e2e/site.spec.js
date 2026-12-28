@@ -459,7 +459,8 @@ test('the bars stay in view on a phone, with the whole screen between them', asy
 test('the button that starts a showdown stays above the bar at the bottom', async ({page}) => {
   await page.setViewportSize({width: 390, height: 700})
   await page.goto('/showdown')
-  const run = button(page, 'Run 100 games')
+  await button(page, '750').click()
+  const run = button(page, 'Run 750 games')
   for (const top of [0, 200, 100000]) {
     await scrollTo(page, top)
     const {y, height} = await run.boundingBox()
@@ -467,7 +468,7 @@ test('the button that starts a showdown stays above the bar at the bottom', asyn
     await expect(run).toBeInViewport({ratio: 1})
   }
   await run.click()
-  await expect(heading(page)).toHaveText('Running 100 games')
+  await expect(heading(page)).toHaveText('Running 750 games')
   await expect(heading(page)).toBeInViewport({ratio: 1})
   await button(page, 'Stop').click()
 })
@@ -720,8 +721,8 @@ test('a showdown fits on a phone with text twice as large', async ({page}) => {
     return [e.textContent, text.left >= box.left + 2 && text.right <= box.right - 2]
   }))
   expect(numbers.filter(([, fits]) => !fits)).toEqual([])
-  await button(page, '25').click()
-  await button(page, 'Run 25 games').click()
+  await button(page, '750').click()
+  await button(page, 'Run 750 games').click()
   await firstResult(page)
   await openSections(page)
   await doubleText(page)
@@ -770,8 +771,8 @@ test('players who share a strategy each get their own results', async ({page}) =
   await strategies(page).nth(1).selectOption({label: 'Shark'})
   await nameBox(page, 1).fill('Boardwalk')
   await nameBox(page, 2).fill('*Leo*')
-  await button(page, '25').click()
-  await button(page, 'Run 25 games').click()
+  await button(page, '750').click()
+  await button(page, 'Run 750 games').click()
   await firstResult(page)
   await button(page, 'Stop').click()
   await expect(page.getByText(/^Stopped after/)).toBeVisible()
@@ -958,9 +959,9 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
   test.skip(isMobile, 'Phones have no keyboard')
   await page.goto('/showdown')
   const focused = page.locator(':focus')
-  await button(page, '25').focus()
+  await button(page, '750').focus()
   await page.keyboard.press('Space')
-  await expect(button(page, '25')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, '750')).toHaveAttribute('aria-pressed', 'true')
 
   await button(page, 'Add a player').focus()
   await page.keyboard.press('Enter')
@@ -982,9 +983,9 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Shuffle strategies')
   await page.keyboard.press('Tab')
-  await expect(focused).toHaveText('Run 25 games')
+  await expect(focused).toHaveText('Run 750 games')
   await page.keyboard.press('Enter')
-  await expect(focused).toHaveText('Running 25 games')
+  await expect(focused).toHaveText('Running 750 games')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Stop')
   await firstResult(page)
@@ -996,7 +997,7 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
 
   // Also when it ends by itself
   await page.keyboard.press('Enter')
-  await expect(focused).toHaveText('Running 25 games')
+  await expect(focused).toHaveText('Running 750 games')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Stop')
   await finished(page)
