@@ -182,14 +182,17 @@
                       (or message "The run stopped because of an error.")))
     watch))
 
-(defn- count-up [{:keys [results started-at] :as run}]
-  (assoc run :stats (results/stats results (time/elapsed-ms started-at (time/now)))))
+(defn- count-up [{:keys [results elapsed-ms] :as run}]
+  (assoc run :stats (results/stats results elapsed-ms)))
 
 (defn- add-results
   "The statistics go through every result again, which takes a while when there
   are thousands. So they wait until there are 5% more, or the run ends."
   [run more]
-  (let [{:keys [results stats] :as run} (update run :results into more)]
+  (let [{:keys [results stats] :as run}
+        (-> run
+            (update :results into more)
+            (assoc :elapsed-ms (time/elapsed-ms (:started-at run) (time/now))))]
     (cond-> run
       (<= (* 1.05 (:total-games stats 0)) (count results)) count-up)))
 
@@ -278,7 +281,8 @@
              :message    nil
              :line       nil
              :reload?    false
-             :started-at (time/now)))
+             :started-at (time/now)
+             :elapsed-ms 0))
 
 ;; ======= Showdown ============================
 

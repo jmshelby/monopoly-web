@@ -146,7 +146,11 @@
      [:h2 {:id title-id :tab-index -1 :aria-live "polite"}
       (if running? (str "Running " (counted total "game")) "Results")]
      (when running?
-       [parts/progress (count results) total title-id])
+       [parts/progress (count results) total])
+     [parts/pace lab]
+     (when running?
+       [:div.row
+        [parts/stop-button title-id]])
      (when message
        [:p {:class (if (= :failed status) "warn" "dim"), :role "status"}
         message (when line (str " (line " line ")"))])

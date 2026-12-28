@@ -936,6 +936,7 @@ test('a showdown is smooth, and needs no connection once it has started', async 
   })
   await finished(page)
   await expect(page.getByText('1,000games played')).toBeVisible()
+  await expect(page.getByText(/^1,000 games in .+ · .+ games a second$/)).toBeVisible()
   if (!process.env.CI) expect(await page.evaluate(() => window.longestGap)).toBeLessThan(200)
 })
 

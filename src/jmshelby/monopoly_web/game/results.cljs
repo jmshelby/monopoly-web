@@ -30,6 +30,14 @@
   [x]
   (number x (if (< x 10) 1 0)))
 
+(defn pace
+  "\"12.3 seconds · 81 games a second\". There's no speed if it was too quick to
+  measure."
+  [games ms]
+  (let [seconds (/ ms 1000)]
+    (cond-> (duration seconds)
+      (pos? ms) (str " · " (with-unit (average (/ games seconds)) "game a second" "games a second")))))
+
 (defn- from-to [{:keys [min max]}]
   (if (= min max)
     (number min)

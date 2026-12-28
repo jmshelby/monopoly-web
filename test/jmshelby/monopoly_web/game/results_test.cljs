@@ -280,6 +280,14 @@
       (is (some #{["Time taken" "0 seconds"]} rows))
       (is (not-any? #{"Games per second"} (map first rows))))))
 
+(deftest how-fast-games-went
+  (doseq [[[games ms] text] {[1000 12300]   "12.3 seconds · 81 games a second"
+                             [10000 149500] "2 min 30 s · 67 games a second"
+                             [3 2000]       "2 seconds · 1.5 games a second"
+                             [1 1000]       "1 second · 1 game a second"
+                             [2 0]          "0 seconds"}]
+    (is (= text (r/pace games ms)))))
+
 ;; ======= Games without a winner ==============
 
 (deftest an-even-share-is-of-the-games-with-a-winner

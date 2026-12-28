@@ -23,7 +23,9 @@
               :stats       nil
               :total       0
               :message     nil
-              :started-at  nil}
+              :started-at  nil
+              ;; How long the :results took
+              :elapsed-ms  0}
 
    :watch {:status    :idle ; or :loading, :ready, :failed
            :players   []    ; the ones in this game, whatever the table is now
@@ -57,4 +59,5 @@
          ;; Where in the code the run went wrong, if that's known
          :line        nil
          :reload?     false
-         :started-at  nil}})
+         :started-at  nil
+         :elapsed-ms  0}})

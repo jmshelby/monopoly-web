@@ -84,6 +84,26 @@
     (testing "the bars don't change places"
       (is (= ["Leo" "Maya" "Nina"] (all #"<span>(\w+)<small>" html))))))
 
+(deftest time-and-speed
+  (let [speed (fn [] (second (re-find #"<p class=\"[^\"]*pace[^\"]*\">(.*?)</p>" (screen))))
+        run-for (fn [ms & winners]
+                  (dispatch [::events/start-showdown])
+                  (swap! app-db update-in [:showdown :started-at] - ms)
+                  (dispatch [::events/run-results (get-in @app-db [:run :id]) (apply wins winners)]))]
+    (run)
+    (is (= "0 done" (speed)))
+    (run-for 2000 "a" "b" "a")
+    (is (re-find #"^3 done · 2 seconds · 1.5 games a second$" (speed)))
+    (testing "stay when the run is over, without the time since the last game"
+      (swap! app-db update-in [:showdown :started-at] - 60000)
+      (end :stopped)
+      (is (= "3 games in 2 seconds · 1.5 games a second" (speed)))
+      (is (< 1.9 (get-in @app-db [:showdown :stats :duration-seconds]) 2.1)))
+    (testing "but not when no game was finished"
+      (dispatch [::events/start-showdown])
+      (end :stopped)
+      (is (nil? (speed))))))
+
 (deftest when-its-done
   (run "c" nil "c" "a")
   (end :done)

@@ -163,7 +163,11 @@
            [button {} [::events/repeat-showdown] "Run it again"])
          [button {:class "quiet"} [::events/change-players] "Change players"]])]
      (when running?
-       [parts/progress (count results) total "showdown-title"])
+       [parts/progress (count results) total])
+     [parts/pace showdown]
+     (when running?
+       [:div.row
+        [parts/stop-button "showdown-title"]])
      (when message
        [:p {:class (if (= :failed status) "warn" "dim"), :role "status"} message])
      (when (seq results)
