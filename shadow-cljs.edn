@@ -14,9 +14,7 @@
    :output-dir "resources/public/js/compiled"
    :asset-path "/js/compiled"
    :modules
-   {:app {:init-fn jmshelby.monopoly-web.core/init
-          ;; Release builds warn if the page doesn't include its version
-          :entries [jmshelby.monopoly-web.version]}}
+   {:app {:init-fn jmshelby.monopoly-web.core/init}}
    :closure-defines
    {jmshelby.monopoly-web.version/id #shadow/env ["SITE_VERSION" "dev"]}
    :compiler-options

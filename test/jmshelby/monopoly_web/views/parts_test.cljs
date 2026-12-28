@@ -88,6 +88,10 @@
   (is (= "<details><summary>Auctions</summary><p>None</p></details>"
          (render-to-static-markup [parts/section "Auctions" [:p "None"]]))))
 
+(deftest rows-of-facts
+  (is (= "<dl><div><dt>Sold</dt><dd>12</dd></div><div><dt>Sold</dt><dd>3</dd></div></dl>"
+         (render-to-static-markup [parts/facts [["Sold" "12"] ["Sold" "3"]]]))))
+
 ;; ======= Tabs ================================
 
 (def ^:private tab-items [[:log "Log"] [:numbers "Numbers"] [:moments "Moments"]])

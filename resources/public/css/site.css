@@ -256,6 +256,50 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .act { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 0; background: var(--bg); }
 .act .go { flex: 1; max-width: 320px; }
 
+/* ======= Showdown ========================== */
+
+.seats { list-style: none; margin: 0; padding: 0; }
+.how-many { display: grid; gap: 8px; }
+.how-many h2 { font-size: 18px; }
+.chips [aria-pressed=true]:hover { background: var(--mint); }
+h1:focus { outline: none; }
+.seat { align-content: start; }
+/* So the button at the bottom doesn't cover what the keyboard moves to */
+.seat > * { scroll-margin-bottom: 80px; }
+.seat :is(.setting, .sw) { grid-column: 2 / 5; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 0 0 8px; }
+.setting span { flex: 1; }
+.setting :is(input, select) { flex: none; width: 130px; }
+.seat .sw { justify-content: space-between; color: inherit; font-size: 16px; font-weight: 400; }
+.seat .ord { grid-column: 3 / 5; justify-self: end; }
+.results { gap: 20px; }
+.results :is(h1, h2) { text-wrap: balance; }
+.results .row h1 { flex: 1 1 260px; overflow-wrap: anywhere; }
+.results .panel.row p { flex: 1 1 220px; }
+/* As high as its longest text, which is there but can't be seen */
+.so-far { display: grid; margin-bottom: 8px; }
+.so-far::after { content: attr(data-longest); visibility: hidden; }
+.so-far > span, .so-far::after { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.wins + p { margin-top: 8px; }
+/* A value goes under its label when there's no room beside it */
+dl { grid-template-columns: minmax(0, 1fr); }
+dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+dd { margin-left: auto; text-wrap: balance; }
+
+@media (max-width: 960px) {
+  .long .nm { grid-column: 2 / 4; }
+  .long > select { grid-area: 2 / 2 / 3 / 5; width: auto; margin-left: 8px; }
+}
+@media (max-width: 760px) {
+  .chips { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .chips button { padding: 0; }
+  /* As wide as the longest name needs, so names don't break in the middle */
+  @supports (grid-template-columns: subgrid) {
+    .wins { display: grid; grid-template-columns: minmax(84px, max-content) 1fr 56px; column-gap: 12px; }
+    .wins > .win { grid-column: 1 / -1; grid-template-columns: subgrid; }
+    .win span { max-width: 112px; }
+  }
+}
+
 /* ======= Watching a game =================== */
 
 .game { display: grid; grid-template-columns: minmax(0, 560px) 1fr; gap: 28px; }

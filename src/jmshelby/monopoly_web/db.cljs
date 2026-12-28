@@ -2,11 +2,28 @@
 
 (def default-db
   {:active-panel nil
-   :route-params {}
 
-   ;; Game setup configuration
-   :game-setup {:mode nil
-                ;; One entry per seat, profile ids from players.registry
+   ;; The players that Showdown and Watch share, in playing order
+   :table []
+   ;; Names in their boxes that can't be used yet, by player id
+   :name-drafts {}
+
+   ;; The run in progress, or nil. :owner is the key its state is under
+   :run nil ; {:id :owner}
+
+   :showdown {:games      100
+              :status     :idle ; or :running, :done, :stopped, :failed
+              ;; The rest is about the latest run. :players are the ones it started with
+              :players    []
+              :results    []
+              :stats      nil
+              :total      0
+              :message    nil
+              :started-at nil}
+
+   ;; ======= For the old screens ==============
+
+   :game-setup {;; One entry per seat, profile ids from players.registry
                 :players [{:profile :steady} {:profile :steady}
                           {:profile :steady} {:profile :steady}]}
 
@@ -15,13 +32,6 @@
                  :running? false
                  :summary nil
                  :log []}
-
-   ;; Bulk simulation state and results
-   :bulk-simulation {:running? false
-                     :progress 0
-                     :total-games 0
-                     :results nil
-                     :config {}}
 
    ;; Player lab state
    :player-lab {:num-games 300

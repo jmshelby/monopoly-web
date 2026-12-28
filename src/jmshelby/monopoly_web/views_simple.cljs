@@ -72,8 +72,7 @@
       (str label " (" (name difficulty) ")")])])
 
 (defn simple-setup-panel []
-  (let [mode (re-frame/subscribe [::subs/game-mode])
-        players (re-frame/subscribe [::subs/players])]
+  (let [players (re-frame/subscribe [::subs/players])]
     [:div.page
      [:h1 "Setup Game"]
      [:div
@@ -103,11 +102,8 @@
                 :on-click #(re-frame/dispatch [::events/navigate :battle-opoly])}
        "← Back"]
       [:button {:class "btn-success"
-                :on-click #(re-frame/dispatch [::events/navigate
-                                              (if (= @mode :single)
-                                                :single-game
-                                                :bulk-simulation)])}
-       (if (= @mode :single) "Play!" "Run Simulation!")]]]))
+                :on-click #(re-frame/dispatch [::events/navigate :single-game])}
+       "Play!"]]]))
 
 (defn simple-single-game-panel []
   (let [game-state (re-frame/subscribe [::subs/single-game-state])
@@ -240,71 +236,6 @@
           (with-out-str (analysis/print-transaction-log @game-state))]
          [:p "Transaction details will appear here..."])]]]))
 
-(defn simple-bulk-simulation-panel []
-  (let [running? (re-frame/subscribe [::subs/bulk-sim-running?])
-        progress (re-frame/subscribe [::subs/bulk-sim-progress])
-        total-games (re-frame/subscribe [::subs/bulk-sim-total])
-        results (re-frame/subscribe [::subs/bulk-sim-results])
-        stats (re-frame/subscribe [::subs/bulk-sim-stats])
-        num-games (re-frame/subscribe [::subs/bulk-sim-config-games])]
-    [:div.page
-     [:h1 "Bulk Game Simulation"]
-     [:div.button-row
-      [:button {:on-click #(re-frame/dispatch [::events/navigate :setup])}
-       "← Back to Setup"]
-
-      (when-not @running?
-        [:button {:style {:background-color "#28a745" :color "white" :border "none"
-                          :padding "0.5em 1em"}
-                  :on-click #(re-frame/dispatch [::events/start-bulk-simulation])}
-         "Start Simulation"])
-
-      (when @running?
-        [:button {:style {:background-color "#dc3545" :color "white" :border "none"
-                          :padding "0.5em 1em"}
-                  :on-click #(re-frame/dispatch [::events/stop-bulk-simulation])}
-         "Stop Simulation"])]
-
-     ;; Configuration section
-     (when-not @running?
-       [:div {:class "code-block" :style {:margin-top "2em"}}
-        [:h3 "Simulation Configuration"]
-        [:div
-         [:label "Number of games: "]
-         [:select {:value (or @num-games 100)
-                   :on-change #(re-frame/dispatch [::events/set-bulk-sim-config-games
-                                                   (js/parseInt (.. % -target -value))])}
-          [:option {:value 50} "50"]
-          [:option {:value 100} "100"]
-          [:option {:value 500} "500"]
-          [:option {:value 1000} "1000"]
-          [:option {:value 2000} "2000"]]]])
-
-     ;; Progress section
-     (when @running?
-       [:div {:style {:margin-top "2em"}}
-        [:h3 "Simulation Progress"]
-        [:div {:style {:background-color "#e9ecef" :height "20px" :border-radius "10px" :overflow "hidden"}}
-         [:div {:style {:background-color "#007bff"
-                        :height "100%"
-                        :width (str (if (and @progress @total-games (> @total-games 0))
-                                      (* 100 (/ @progress @total-games))
-                                      0) "%")
-                        :transition "width 0.3s ease"}}]]
-        [:p (str "Completed " (or @progress 0) " / " (or @total-games 0) " games")]])
-
-     ;; Results section
-     (when @stats
-       [:div {:style {:margin-top "2em"}}
-        [:h3 "Simulation Results"]
-        [:div {:class "code-block" :style {:font-size "12px"}}
-
-         (with-out-str
-           (output/print-simulation-results @stats))
-
-         ;
-         ]])]))
-
 (defn simple-player-lab-panel []
   (let [running? (re-frame/subscribe [::subs/player-lab-running?])
         progress (re-frame/subscribe [::subs/player-lab-progress])
@@ -427,8 +358,6 @@
   [screen]
   [:div.old [screen]])
 
-(defmethod routes/panels :showdown [_] [old-screen simple-setup-panel])
 (defmethod routes/panels :watch [_] [old-screen simple-setup-panel])
 (defmethod routes/panels :single-game [_] [old-screen simple-single-game-panel])
-(defmethod routes/panels :bulk-simulation [_] [old-screen simple-bulk-simulation-panel])
 (defmethod routes/panels :lab [_] [old-screen simple-player-lab-panel])

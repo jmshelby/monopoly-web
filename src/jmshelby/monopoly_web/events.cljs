@@ -1,32 +1,190 @@
 (ns jmshelby.monopoly-web.events
   (:require
-   [clojure.core.async :as async]
+   [clojure.string :as str]
    [re-frame.core :as re-frame]
-   [jmshelby.monopoly-web.db :as db]
-   [jmshelby.monopoly.util.time :as time]
    [jmshelby.monopoly.core :as monopoly-core]
-   [jmshelby.monopoly.simulation :as core-sim]))
+   [jmshelby.monopoly.rng :as rng]
+   [jmshelby.monopoly.simulation :as core-sim]
+   [jmshelby.monopoly.util.time :as time]
+   [jmshelby.monopoly-web.db :as db]
+   [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.labels :refer [counted]]
+   [jmshelby.monopoly-web.table :as table]))
 
 (re-frame/reg-event-db
  ::initialize-db
- (fn [_ _]
-   db/default-db))
+ (fn [_ [_ saved-table]]
+   (assoc db/default-db :table (table/restore saved-table))))
 
 (re-frame/reg-event-fx
-  ::navigate
-  (fn [_ [_ handler]]
-   {:navigate handler}))
+ ::navigate
+ (fn [_ [_ route]]
+   {:navigate route}))
 
 (re-frame/reg-event-fx
  ::set-active-panel
- (fn [{:keys [db]} [_ active-panel]]
-   {:db (assoc db :active-panel active-panel)}))
+ (fn [{:keys [db]} [_ route]]
+   (cond-> {:db (assoc db :active-panel route)}
+     (= :showdown route) (assoc :run/prepare nil))))
 
-;; Game setup events
+(re-frame/reg-event-fx
+ ::focus
+ (fn [_ [_ & element-ids]]
+   {:focus element-ids}))
+
+;; ======= The table ===========================
+
+(def table-key
+  "Where the browser keeps the table between visits."
+  "table")
+
+(defn- use-names
+  "Gives players the names they're waiting for, as soon as that's possible.
+  Two players who want each other's names swap them."
+  [{:keys [table name-drafts] :as db}]
+  (let [usable? (fn [table [id text]] (nil? (table/name-error table id text)))
+        rename  (fn [table [id text]] (table/rename table id text))]
+    (if-let [draft (first (filter #(usable? table %) name-drafts))]
+      (recur (assoc db
+                    :table       (rename table draft)
+                    :name-drafts (dissoc name-drafts (key draft))))
+      (let [as-typed (mapv #(assoc % :name (get name-drafts (:id %) (:name %))) table)]
+        (if (every? #(usable? as-typed %) name-drafts)
+          (assoc db :table (reduce rename as-typed name-drafts) :name-drafts {})
+          db)))))
+
+(defn- change-table [{:keys [name-drafts] :as db} table]
+  (let [db (use-names (assoc db
+                             :table       table
+                             :name-drafts (select-keys name-drafts (map :id table))))]
+    {:db            db
+     :storage/write [table-key (:table db)]}))
+
+(defn- reg-table-event
+  "An event that changes the table with f, which gets the table and then
+  whatever comes with the event."
+  [id f]
+  (re-frame/reg-event-fx
+   id
+   (fn [{:keys [db]} [_ & args]]
+     (change-table db (apply f (:table db) args)))))
+
+(reg-table-event ::table-add-player table/add-player)
+(reg-table-event ::table-remove-player table/remove-player)
+(reg-table-event ::table-set-strategy table/set-strategy)
+(reg-table-event ::table-set-setting table/set-setting)
+(reg-table-event ::table-move table/move)
+(reg-table-event ::table-shuffle-strategies table/shuffle-strategies)
+
+(re-frame/reg-event-fx
+ ::table-rename
+ (fn [{:keys [db]} [_ id text]]
+   (change-table (assoc-in db [:name-drafts id] text) (:table db))))
+
+;; ======= Runs ================================
+
+(defn- stopped-message [db reason]
+  (let [games (count (get-in db [(get-in db [:run :owner]) :results]))]
+    (if (zero? games)
+      (str "Stopped before the first game finished" reason ".")
+      (str "Stopped after " (counted games "game") reason "."))))
+
+(defn- end-run [db status message]
+  (-> db
+      (update (get-in db [:run :owner]) assoc :status status :message message)
+      (assoc :run nil)))
+
+(defn start-run
+  "Effects that start a job for a screen. The owner is the key its state is
+  under. Only one run exists at a time, so one in progress stops, and keeps
+  its results."
+  [db owner job]
+  (let [run-id (str (random-uuid))]
+    {:db        (assoc (cond-> db
+                         (:run db) (end-run :stopped (stopped-message db " because another run started")))
+                       :run {:id run-id :owner owner})
+     :run/start {:run-id run-id :job job}}))
+
+(defn- current-run?
+  "False for a run that was replaced, which can still send something."
+  [db run-id]
+  (and (:run db) (= run-id (get-in db [:run :id]))))
+
+(defn- add-results [{:keys [results started-at] :as run} more]
+  (let [results (into results more)]
+    (assoc run
+           :results results
+           :stats   (results/stats results (time/elapsed-ms started-at (time/now))))))
+
 (re-frame/reg-event-db
- ::set-game-mode
- (fn [db [_ mode]]
-   (assoc-in db [:game-setup :mode] mode)))
+ ::run-results
+ (fn [db [_ run-id results]]
+   (if (current-run? db run-id)
+     (update db (get-in db [:run :owner]) add-results results)
+     db)))
+
+(re-frame/reg-event-db
+ ::run-ended
+ (fn [db [_ run-id {:keys [status message]}]]
+   (if (current-run? db run-id)
+     (end-run db status (case status
+                          :done    nil
+                          :stopped (stopped-message db "")
+                          :failed  (if (str/blank? message)
+                                     "The run stopped because of an error."
+                                     message)))
+     db)))
+
+;; Ends in ::run-ended, after the last results
+(re-frame/reg-event-fx
+ ::stop-run
+ (fn [_ _]
+   {:run/stop nil}))
+
+;; ======= Showdown ============================
+
+(re-frame/reg-event-db
+ ::set-games
+ (fn [db [_ games]]
+   (assoc-in db [:showdown :games] games)))
+
+(defn- start-showdown [db players]
+  (let [games (get-in db [:showdown :games])]
+    (update-in (start-run db :showdown {:kind    :games
+                                        :players players
+                                        :seeds   (vec (repeatedly games rng/new-seed))})
+               [:db :showdown] assoc
+               :status     :running
+               :players    players
+               :results    []
+               :stats      nil
+               :total      games
+               :message    nil
+               :started-at (time/now))))
+
+(re-frame/reg-event-fx
+ ::start-showdown
+ (fn [{:keys [db]} _]
+   (when (empty? (:name-drafts db))
+     (start-showdown db (:table db)))))
+
+(re-frame/reg-event-fx
+ ::repeat-showdown
+ (fn [{:keys [db]} _]
+   (start-showdown db (get-in db [:showdown :players]))))
+
+(re-frame/reg-event-db
+ ::change-players
+ (fn [db _]
+   (assoc-in db [:showdown :status] :idle)))
+
+(re-frame/reg-event-fx
+ ::watch-showdown-players
+ (fn [{:keys [db]} _]
+   (assoc (change-table (assoc db :name-drafts {}) (get-in db [:showdown :players]))
+          :navigate :watch)))
+
+;; ======= For the old screens =================
 
 (re-frame/reg-event-db
  ::update-players
@@ -159,107 +317,6 @@
              (assoc-in [:single-game :state] updated-state)
              (update-in [:single-game :log] #(apply conj % new-log-entries))))
        db))))
-
-;; Bulk simulation events
-(re-frame/reg-event-db
- ::set-bulk-sim-running
- (fn [db [_ running?]]
-   (assoc-in db [:bulk-simulation :running?] running?)))
-
-(re-frame/reg-event-db
- ::set-bulk-sim-progress
- (fn [db [_ progress total]]
-   (-> db
-       (assoc-in [:bulk-simulation :progress] progress)
-       (assoc-in [:bulk-simulation :total-games] total))))
-
-(re-frame/reg-event-db
- ::set-bulk-sim-results
- (fn [db [_ results]]
-   (assoc-in db [:bulk-simulation :results] results)))
-
-(re-frame/reg-event-db
- ::set-bulk-sim-config
- (fn [db [_ config]]
-   (assoc-in db [:bulk-simulation :config] config)))
-
-(re-frame/reg-event-db
- ::set-bulk-sim-config-games
- (fn [db [_ games]]
-   (assoc-in db [:bulk-simulation :config :games] games)))
-
-(re-frame/reg-event-fx
- ::set-active-panel
- (fn [{:keys [db]} [_ active-panel]]
-   {:db (assoc db :active-panel active-panel)}))
-
-(re-frame/reg-event-fx
- ::start-bulk-simulation
- (fn [{:keys [db]} _]
-   (let [num-games (get-in db [:bulk-simulation :config :games] 100)
-         profiles (setup-profiles db)]
-
-     {;; Reset the various status attributes
-      :db (-> db
-              (assoc-in [:bulk-simulation :start-time] (time/now))
-              (assoc-in [:bulk-simulation :running?] true)
-              (assoc-in [:bulk-simulation :progress] 0)
-              (assoc-in [:bulk-simulation :total-games] num-games)
-              (assoc-in [:bulk-simulation :results] []))
-      ;; Start up a bulk monopoly simulation run
-      :monopoly/simulation {:num-games num-games
-                            :players profiles
-                            :started-event ::bulk-sim-started
-                            :completion-event ::bulk-sim-game-finished}})))
-
-(re-frame/reg-event-fx
- ::stop-bulk-simulation
- (fn [{:keys [db]} _]
-   {:db (assoc-in db [:bulk-simulation :running?] false)
-    :monopoly/simulation-stop (get-in db [:bulk-simulation :output-chan])}))
-
-(re-frame/reg-event-db
- ::bulk-sim-started
- (fn [db [_ output-ch]]
-   (assoc-in db [:bulk-simulation :output-chan] output-ch)))
-
-;; When bulk monopoly simulation is running, this gets fired every time
-;; a new game is complete and ready to update the analysis screen
-(re-frame/reg-event-fx
- ::bulk-sim-game-finished
- (fn [{:keys [db]} [_ game]]
-   (println "registering new game results in db...")
-   (let [start-time (get-in db [:bulk-simulation :start-time])
-         duration-ms (time/elapsed-ms start-time
-                                      (time/now))
-         output-ch (get-in db [:bulk-simulation :output-chan])
-         total-games (get-in db [:bulk-simulation :total-games])
-         prev-results (get-in db [:bulk-simulation :results])
-         new-results (conj prev-results game)
-         new-stats (core-sim/calculate-statistics new-results
-                                                  (count new-results)
-                                                  duration-ms)
-         more-games? (not= total-games (count new-results))]
-
-     (merge
-      {:db (-> db
-              ;; Recalc new bulk stats with this additional game
-               (assoc-in [:bulk-simulation :stats] new-stats)
-              ;; Keep that game's results
-               (assoc-in [:bulk-simulation :results] new-results)
-              ;; Update progress counter
-               (assoc-in [:bulk-simulation :progress] (count new-results))
-               (assoc-in [:bulk-simulation :running?] more-games?))}
-      ;; If there are more games needed, we need to invoke an fx for that
-      (when more-games?
-        {:monopoly/simulation-continue {:output-ch output-ch
-                                        :completion-event ::bulk-sim-game-finished}})))))
-
-
-(re-frame/reg-event-db
- ::set-bulk-sim-progress
- (fn [db [_ progress]]
-   (assoc-in db [:bulk-simulation :progress] progress)))
 
 ;; UI state events
 (re-frame/reg-event-db

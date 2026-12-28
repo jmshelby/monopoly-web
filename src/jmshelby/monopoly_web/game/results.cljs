@@ -211,7 +211,8 @@
 (defn- error-rows [{:keys [exception-messages exception-games]} results players]
   (concat
    (cut-short (for [[message games] exception-messages]
-                [message (str (counted games "game") " (" (percent (rate games exception-games)) " of errors)")])
+                [(if (str/blank? message) "An error without a message" message)
+                 (str (counted games "game") " (" (percent (rate games exception-games)) " of errors)")])
               "Other kinds of error")
    (cut-short (seed-rows (filter :had-exception results) "ended by an error" players)
               "More games ended by an error")

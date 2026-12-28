@@ -39,6 +39,13 @@
   [title body]
   [:details [:summary title] body])
 
+(defn facts
+  "Rows of [label value], such as those of results/report."
+  [rows]
+  [:dl
+   (for [[index [label value]] (map-indexed vector rows)]
+     ^{:key index} [:div [:dt label] [:dd value]])])
+
 (defn- tab-for-key
   "Which tab a key press moves to, by position, or nil if it isn't for the
   tabs. With another key held down it's for the browser, such as going back."

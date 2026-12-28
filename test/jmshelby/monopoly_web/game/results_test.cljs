@@ -210,6 +210,10 @@
            (for [[label value] (drop 10 shown)]
              (if (str/starts-with? label "Seed") [label] [label value]))))))
 
+(deftest errors-without-a-message
+  (is (= ["An error without a message" "1 game (100% of errors)"]
+         (first (rows (report-of [(game {:had-exception true :exception-message ""})] ps) "Errors and seeds")))))
+
 (deftest time-taken
   (doseq [[ms text] {949 "0.9 seconds" 950 "1 second" 1000 "1 second" 1049 "1 second"
                      1500 "1.5 seconds" 90000 "1 min 30 s"}]

@@ -1,17 +1,54 @@
 (ns jmshelby.monopoly-web.subs
   (:require
-   [re-frame.core :as re-frame]))
+   [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.table :as table]))
 
 (re-frame/reg-sub
  ::active-panel
  (fn [db _]
    (:active-panel db)))
 
-;; Game setup subscriptions
+;; ======= The table ===========================
+
 (re-frame/reg-sub
- ::game-mode
+ ::table
  (fn [db _]
-   (get-in db [:game-setup :mode])))
+   (:table db)))
+
+(re-frame/reg-sub
+ ::name-drafts
+ (fn [db _]
+   (:name-drafts db)))
+
+(re-frame/reg-sub
+ ::name-errors
+ :<- [::table]
+ :<- [::name-drafts]
+ (fn [[table drafts] _]
+   (into {} (for [[id text] drafts]
+              [id (table/name-error table id text)]))))
+
+(re-frame/reg-sub
+ ::can-run?
+ :<- [::name-drafts]
+ (fn [drafts _]
+   (empty? drafts)))
+
+;; ======= Showdown ============================
+
+(re-frame/reg-sub
+ ::showdown
+ (fn [db _]
+   (:showdown db)))
+
+(re-frame/reg-sub
+ ::showdown-report
+ :<- [::showdown]
+ (fn [{:keys [stats results players]} _]
+   (results/report stats results players)))
+
+;; ======= For the old screens =================
 
 (re-frame/reg-sub
  ::players
@@ -33,42 +70,6 @@
  ::game-log
  (fn [db _]
    (get-in db [:single-game :log])))
-
-;; Bulk simulation subscriptions
-(re-frame/reg-sub
- ::bulk-sim-running?
- (fn [db _]
-   (get-in db [:bulk-simulation :running?])))
-
-(re-frame/reg-sub
- ::bulk-sim-progress
- (fn [db _]
-   (get-in db [:bulk-simulation :progress])))
-
-(re-frame/reg-sub
- ::bulk-sim-total
- (fn [db _]
-   (get-in db [:bulk-simulation :total-games])))
-
-(re-frame/reg-sub
- ::bulk-sim-results
- (fn [db _]
-   (get-in db [:bulk-simulation :results])))
-
-(re-frame/reg-sub
- ::bulk-sim-stats
- (fn [db _]
-   (get-in db [:bulk-simulation :stats])))
-
-(re-frame/reg-sub
- ::bulk-sim-config
- (fn [db _]
-   (get-in db [:bulk-simulation :config])))
-
-(re-frame/reg-sub
- ::bulk-sim-config-games
- (fn [db _]
-   (get-in db [:bulk-simulation :config :games])))
 
 ;; UI state subscriptions
 (re-frame/reg-sub
