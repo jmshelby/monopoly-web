@@ -80,7 +80,8 @@
       [true false] (str (full from) " in a trade with " to ", who gets " offer)
       [false true] (str (full to) " in a trade with " from ", who gets " wanted " for " given)
       (case status
-        :proposal (str from " offers " to " " offer)
+        ;; An amount right after an Arabic or Hebrew name would show before it
+        :proposal (str from " offers " given " to " to " for " wanted)
         :accept   (str to " accepts " from "'s offer of " offer)
         :decline  (str to " declines " from "'s offer of " offer)))))
 

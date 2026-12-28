@@ -43,7 +43,10 @@
     (is (not (re-find #"\b[A-F]\b" unquoted)) text)
     (is (not (re-find #"\b(st|ave|place|chance|chest|railroad|works|gardens)\b" unquoted)) text)
     (is (not (re-find #"\b1 \w+s\b|\$0\b|  " unquoted)) text)
-    (is (re-find #"^(Leo|Maya|Nina|Omar|Nobody|The bank) " text) text)))
+    (is (re-find #"^(Leo|Maya|Nina|Omar|Nobody|The bank) " text) text)
+    ;; With only spaces or signs between them, an Arabic or Hebrew name pulls
+    ;; a number after it to its other side
+    (is (not (re-find #"\b(Leo|Maya|Nina|Omar)\W+\d" unquoted)) text)))
 
 (deftest rolls
   (are [text txs] (= [text] (map :text (entries txs)))
@@ -232,25 +235,25 @@
         trade     (fn [status asking offering]
                     {:type :trade :status status :from "A" :to "B" :asking asking :offering offering})
         offer     (fn [asking offering] (first (texts (trade :proposal asking offering))))]
-    (is (= ["Leo offers Omar $200 and Baltic Ave for Boardwalk"
+    (is (= ["Leo offers $200 and Baltic Ave to Omar for Boardwalk"
             "Omar declines Leo's offer of $200 and Baltic Ave for Boardwalk"
             "Omar accepts Leo's offer of $200 and Baltic Ave for Boardwalk"]
            (apply texts (for [status [:proposal :decline :accept]]
                           (trade status {:properties #{:boardwalk}} {:cash 200 :properties #{:baltic-ave}})))))
     (testing "properties are listed in the order of the board"
-      (is (= "Leo offers Omar $1,100.50, Baltic Ave, Vermont Ave and Boardwalk for Reading Railroad and Water Works"
+      (is (= "Leo offers $1,100.50, Baltic Ave, Vermont Ave and Boardwalk to Omar for Reading Railroad and Water Works"
              (offer {:properties [:water-works :reading-railroad]}
                     {:cash 1100.5 :properties #{:boardwalk :vermont-ave :baltic-ave}}))))
     (testing "cards"
-      (is (= "Leo offers Omar $50 for a Get Out of Jail Free card"
+      (is (= "Leo offers $50 to Omar for a Get Out of Jail Free card"
              (offer {:cards #{(bail-card :chance)}} {:cash 50})))
-      (is (= "Leo offers Omar Boardwalk and 2 Get Out of Jail Free cards for $900"
+      (is (= "Leo offers Boardwalk and 2 Get Out of Jail Free cards to Omar for $900"
              (offer {:cash 900}
                     {:properties #{:boardwalk} :cards #{(bail-card :chance) (bail-card :community-chest)}}))))
     (testing "a side with nothing in it"
       (doseq [nothing [nil {} {:cash 0} {:cash nil :properties #{} :cards #{}} {:cards []}]]
-        (is (= "Leo offers Omar nothing for Boardwalk" (offer {:properties #{:boardwalk}} nothing)))
-        (is (= "Leo offers Omar Boardwalk for nothing" (offer nothing {:properties #{:boardwalk}})))))))
+        (is (= "Leo offers nothing to Omar for Boardwalk" (offer {:properties #{:boardwalk}} nothing)))
+        (is (= "Leo offers Boardwalk to Omar for nothing" (offer nothing {:properties #{:boardwalk}})))))))
 
 (deftest bankruptcies
   (let [bankrupt {:type :bankruptcy :player "B" :to "A" :cash 12 :cash-from-assets 1000
