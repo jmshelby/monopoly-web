@@ -194,7 +194,8 @@
   (binding [strategies/*site-entries* [tunable]]
     (doseq [event [[::events/table-add-player]
                    [::events/table-remove-player "a"]
-                   [::events/table-rename "b" "Zoe"]
+                   ;; Not one of the names that a new player can get
+                   [::events/table-rename "b" "Zed"]
                    [::events/table-set-strategy "b" :tunable]
                    [::events/table-set-setting "b" :reserve 400]
                    [::events/table-move "c" -1]
