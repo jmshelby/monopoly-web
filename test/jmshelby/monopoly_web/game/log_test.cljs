@@ -88,7 +88,7 @@
                 {:type :move :driver :incarceration :cause [:card :go-to-jail] :player "A"
                  :before-cell 7 :after-cell 10})))
   (is (= ["Leo draws a card: \"Advance to Go (Collect $200)\"" "Leo moves from Community Chest to Go"
-          "Leo collects $200 for passing Go"]
+          "Leo collects $200 at Go"]
          (texts {:type :card-draw :player "A" :card (card "Advance to Go (Collect $200)")}
                 {:type :move :driver :card :player "A" :before-cell 2 :after-cell 0}
                 {:type :payment :from :bank :to "A" :amount 200 :reason :allowance}))))
@@ -110,13 +110,13 @@
       "Leo pays $1,100 rent to Omar" :rent 1100)))
 
 (deftest repair-cards
-  (is (= ["Leo pays $200 to the bank (card)"] (apply texts (repair-payments 0 2))))
-  (is (= ["Leo pays $325 to the bank (card)"] (apply texts (repair-payments 5 2))))
-  (is (= ["Leo pays $50 to the bank (card)"] (apply texts (repair-payments 2 0))))
+  (is (= ["Leo pays $200 to the bank"] (apply texts (repair-payments 0 2))))
+  (is (= ["Leo pays $325 to the bank"] (apply texts (repair-payments 5 2))))
+  (is (= ["Leo pays $50 to the bank"] (apply texts (repair-payments 2 0))))
   (is (= ["Leo has no houses or hotels to pay for"] (apply texts (repair-payments 0 0))))
   (testing "a payment for hotels that has to wait for more cash"
     (let [[houses hotels] (repair-payments 0 1)]
-      (is (= ["Leo has no houses to pay for" "Leo mortgages Baltic Ave for $30" "Leo pays $100 to the bank (card)"]
+      (is (= ["Leo has no houses to pay for" "Leo mortgages Baltic Ave for $30" "Leo pays $100 to the bank"]
              (texts houses {:type :mortgage-property :player "A" :property :baltic-ave :proceeds 30} hotels)))))
   (testing "nothing for the hotels once the houses have bankrupted the player"
     (let [[_ hotels] (repair-payments 0 0)]
@@ -138,15 +138,40 @@
                 {:type :sell-house :player "A" :property property :proceeds proceeds :building-type kind})]
     (is (= ["Leo builds a house on Baltic Ave for $50"] (texts (build :house :baltic-ave 50))))
     (is (= ["Leo builds a hotel on Boardwalk for $200"] (texts (build :hotel :boardwalk 200))))
+    (is (= ["Leo builds 2 houses on Baltic Ave for $100"]
+           (texts (build :house :baltic-ave 50) (build :house :baltic-ave 50))))
     (is (= ["Leo builds 2 houses on the light blue group for $100"]
            (texts (build :house :oriental-ave 50) (build :house :vermont-ave 50))))
-    (is (= ["Leo builds 1 house and 1 hotel on the orange group and 2 hotels on the blue group for $1,000"]
+    (is (= ["Leo builds a house and a hotel on the orange group and 2 hotels on the blue group for $1,000"]
            (texts (build :house :new-york-ave 200) (build :hotel :tennessee-ave 200)
                   (build :hotel :park-place 300) (build :hotel :boardwalk 300))))
+    (testing "houses that a hotel replaced aren't counted"
+      (is (= ["Leo builds a hotel on Baltic Ave for $100"]
+             (texts (build :house :baltic-ave 50) (build :hotel :baltic-ave 50))))
+      (is (= ["Leo builds 2 hotels on the brown group for $500"]
+             (apply texts (for [kind     [:house :house :house :house :hotel]
+                                property [:baltic-ave :mediterranean-ave]]
+                            (build kind property 50)))))
+      (is (= ["Leo builds 2 houses and a hotel on the light blue group and a house on Baltic Ave for $300"]
+             (texts (build :house :oriental-ave 50) (build :house :vermont-ave 50) (build :house :oriental-ave 50)
+                    (build :house :connecticut-ave 50) (build :hotel :oriental-ave 50)
+                    (build :house :baltic-ave 50)))))
     (is (= ["Leo sells a house on Baltic Ave for $25"] (texts (sell :house :baltic-ave 25))))
-    (is (= ["Leo sells a hotel on Boardwalk for $100"] (texts (sell :hotel :boardwalk 100))))
-    (is (= ["Leo sells 1 house and 1 hotel on the brown group for $50"]
-           (texts (sell :hotel :baltic-ave 25) (sell :house :mediterranean-ave 25))))
+    (is (= ["Leo sells 3 houses on the brown group for $75"]
+           (texts (sell :house :baltic-ave 25) (sell :house :mediterranean-ave 25) (sell :house :baltic-ave 25))))
+    (testing "a hotel is sold back to 4 houses, which can be sold as well"
+      (is (= ["Leo sells a hotel on Boardwalk for $100, leaving 4 houses where the hotel was"]
+             (texts (sell :hotel :boardwalk 100))))
+      (is (= ["Leo sells a hotel on Boardwalk for $400, leaving a house where the hotel was"]
+             (apply texts (map #(sell % :boardwalk 100) [:hotel :house :house :house]))))
+      (is (= ["Leo sells a house and a hotel on the brown group for $50, leaving 4 houses where the hotel was"]
+             (texts (sell :hotel :baltic-ave 25) (sell :house :mediterranean-ave 25))))
+      (is (= ["Leo sells 2 hotels on the brown group for $75, leaving 7 houses where the hotels were"]
+             (texts (sell :hotel :baltic-ave 25) (sell :hotel :mediterranean-ave 25) (sell :house :baltic-ave 25))))
+      (is (= ["Leo sells 2 hotels on the brown group for $250"]
+             (apply texts (for [kind     [:hotel :house :house :house :house]
+                                property [:baltic-ave :mediterranean-ave]]
+                            (sell kind property 25))))))
     (is (= ["Leo sells all houses and hotels for $300"]
            (texts {:type :liquidate-assets :player "A" :proceeds 300})))))
 
@@ -168,6 +193,27 @@
                 {:type :acquisition :to-player "A" :from-player "B" :property :baltic-ave
                  :acquisition-style [:mortgaged :pay-interest] :mortgage-final-fee 3}))))
 
+(deftest a-property-mortgaged-to-lift-its-own-mortgage
+  (let [mortgage (fn [id property] {:type :mortgage-property :player id :property property :proceeds 50})
+        get-ave  {:type :acquisition :to-player "A" :from-player "B" :property :vermont-ave
+                  :acquisition-style [:mortgaged :pay-mortgage] :mortgage-final-fee 55}
+        lifted   "Leo gets Vermont Ave from Omar and pays $55 to lift its mortgage"]
+    (is (= ["Leo mortgages Vermont Ave for $50"
+            (str "Leo gets Vermont Ave from Omar and pays $55 to the bank. "
+                 "It stays mortgaged, because Leo mortgaged it again to raise the money")]
+           (texts (mortgage "A" :vermont-ave) get-ave)))
+    (is (= "Leo mortgages 2 properties (Vermont Ave, Baltic Ave) for $100"
+           (first (texts (mortgage "A" :vermont-ave) (mortgage "A" :baltic-ave) get-ave))))
+    (is (str/includes? (last (texts (mortgage "A" :vermont-ave) (mortgage "A" :baltic-ave) get-ave))
+                       "It stays mortgaged"))
+    (testing "but not when it was another property, another player or another time"
+      (is (= lifted (last (texts (mortgage "A" :baltic-ave) get-ave))))
+      (is (= lifted (last (texts (mortgage "B" :vermont-ave) get-ave))))
+      (is (= lifted (last (texts (mortgage "A" :vermont-ave)
+                                 (assoc get-ave :to-player "B" :from-player "A"
+                                        :acquisition-style [:mortgaged :pay-interest])
+                                 get-ave)))))))
+
 (deftest purchases-and-auctions
   (is (= ["Leo buys Baltic Ave for $60"]
          (texts {:type :purchase :player "A" :property :baltic-ave :price 60})))
@@ -182,10 +228,29 @@
                 {:type :auction-passed :property :boardwalk :participants ["B" "C"]}))))
 
 (deftest trades
-  (let [trade (fn [status] {:type :trade :status status :from "A" :to "B"
-                            :asking {:properties #{:park-place}} :offering {:cash 100}})]
-    (is (= ["Leo proposes a trade to Omar" "Omar declines a trade from Leo" "Omar accepts a trade from Leo"]
-           (texts (trade :proposal) (trade :decline) (trade :accept))))))
+  (let [bail-card (fn [deck] {:deck deck :card/effect :retain :card.retain/use :bail})
+        trade     (fn [status asking offering]
+                    {:type :trade :status status :from "A" :to "B" :asking asking :offering offering})
+        offer     (fn [asking offering] (first (texts (trade :proposal asking offering))))]
+    (is (= ["Leo offers Omar $200 and Baltic Ave for Boardwalk"
+            "Omar declines Leo's offer of $200 and Baltic Ave for Boardwalk"
+            "Omar accepts Leo's offer of $200 and Baltic Ave for Boardwalk"]
+           (apply texts (for [status [:proposal :decline :accept]]
+                          (trade status {:properties #{:boardwalk}} {:cash 200 :properties #{:baltic-ave}})))))
+    (testing "properties are listed in the order of the board"
+      (is (= "Leo offers Omar $1,100.50, Baltic Ave, Vermont Ave and Boardwalk for Reading Railroad and Water Works"
+             (offer {:properties [:water-works :reading-railroad]}
+                    {:cash 1100.5 :properties #{:boardwalk :vermont-ave :baltic-ave}}))))
+    (testing "cards"
+      (is (= "Leo offers Omar $50 for a Get Out of Jail Free card"
+             (offer {:cards #{(bail-card :chance)}} {:cash 50})))
+      (is (= "Leo offers Omar Boardwalk and 2 Get Out of Jail Free cards for $900"
+             (offer {:cash 900}
+                    {:properties #{:boardwalk} :cards #{(bail-card :chance) (bail-card :community-chest)}}))))
+    (testing "a side with nothing in it"
+      (doseq [nothing [nil {} {:cash 0} {:cash nil :properties #{} :cards #{}} {:cards []}]]
+        (is (= "Leo offers Omar nothing for Boardwalk" (offer {:properties #{:boardwalk}} nothing)))
+        (is (= "Leo offers Omar Boardwalk for nothing" (offer nothing {:properties #{:boardwalk}})))))))
 
 (deftest bankruptcies
   (let [bankrupt {:type :bankruptcy :player "B" :to "A" :cash 12 :cash-from-assets 1000
@@ -200,22 +265,98 @@
       "Omar goes bankrupt to the bank"
       {:type :bankruptcy :player "B" :to :bank :cash 6 :properties {:baltic-ave {}}})))
 
+(deftest bankrupt-over-bail
+  (let [roll     {:type :roll :player "A" :roll [1 2]}
+        jailed   {:type :move :driver :incarceration :cause [:cell :go-to-jail] :player "A"
+                  :before-cell 30 :after-cell 10}
+        between  {:type :roll :player "B" :roll [2 3]}
+        bankrupt {:type :bankruptcy :player "A" :to :bank :cash 6 :properties {}}
+        ending   (fn [& txs] (last (apply texts txs)))]
+    (is (= "Leo goes bankrupt to the bank, unable to pay $50 bail after a third roll in jail without a double"
+           (ending roll jailed between roll between roll between bankrupt)))
+    (testing "but not on an earlier roll, or once out of jail"
+      (are [txs] (= "Leo goes bankrupt to the bank" (apply ending txs))
+        [roll jailed between roll between bankrupt]
+        [roll jailed between bankrupt]
+        [jailed roll roll {:type :bail :player "A" :means [:cash 50]} roll
+         {:type :move :driver :dice :player "A" :before-cell 10 :after-cell 13} bankrupt]
+        [jailed roll roll {:type :bail :player "A" :means [:card :chance]} bankrupt]))
+    (testing "or to another player"
+      (is (= "Leo goes bankrupt to Omar" (ending jailed roll roll (assoc bankrupt :to "B" :cash 0)))))))
+
+(deftest bankrupt-over-a-mortgaged-property
+  (let [mortgage    (fn [property] {:type :mortgage-property :player "B" :property property :proceeds 30})
+        give        {:type :trade :status :accept :from "B" :to "A" :asking {:cash 100}
+                     :offering {:properties #{:baltic-ave :boardwalk}}}
+        take-over   (fn [property] {:type :acquisition :to-player "A" :from-player "B" :property property
+                                    :acquisition-style [:mortgaged :pay-interest] :mortgage-final-fee 3})
+        bankrupt    (fn [properties]
+                      {:type :bankruptcy :player "A" :to :bank :cash 1
+                       :properties (update-vals properties (fn [status] {:status status :house-count 0}))})
+        over-baltic "Leo goes bankrupt to the bank, unable to pay $3 interest on Baltic Ave's mortgage"
+        ending      (fn [& txs] (last (apply texts txs)))]
+    (testing "from a trade"
+      (is (= over-baltic
+             (ending (mortgage :baltic-ave) give (bankrupt {:baltic-ave :mortgaged :boardwalk :paid}))
+             (ending (mortgage :baltic-ave)
+                     (assoc give :from "A" :to "B" :asking (:offering give) :offering {:cash 100})
+                     (bankrupt {:baltic-ave :mortgaged :boardwalk :paid}))))
+      (is (= "Leo goes bankrupt to the bank, unable to pay $33 to lift the mortgage on Baltic Ave"
+             (ending (mortgage :baltic-ave) give (bankrupt {:baltic-ave :paid :boardwalk :paid})))))
+    (testing "from another bankruptcy"
+      (is (= over-baltic
+             (ending (mortgage :baltic-ave)
+                     {:type :bankruptcy :player "B" :to "A" :cash 0
+                      :properties {:baltic-ave {:status :mortgaged} :boardwalk {:status :paid}}}
+                     (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})))))
+    (testing "after paying for others"
+      (is (= over-baltic
+             (ending (mortgage :baltic-ave) (mortgage :boardwalk) give
+                     {:type :mortgage-property :player "A" :property :park-place :proceeds 175}
+                     (take-over :boardwalk)
+                     (bankrupt {:baltic-ave :mortgaged :boardwalk :mortgaged :park-place :mortgaged})))))
+    (testing "a property the giver got with its mortgage"
+      (is (= over-baltic
+             (ending {:type :mortgage-property :player "C" :property :baltic-ave :proceeds 30}
+                     (assoc (take-over :baltic-ave) :to-player "B" :from-player "C") give
+                     (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})))))
+    (testing "in jail, bail is the reason once everything received was paid for"
+      (let [failed-roll {:type :roll :player "A" :roll [1 2]}
+            in-jail     [{:type :move :driver :incarceration :cause [:cell :go-to-jail] :player "A"
+                          :before-cell 30 :after-cell 10}
+                         failed-roll failed-roll (mortgage :baltic-ave) give]
+            bankrupt    (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})]
+        (is (= over-baltic (apply ending (concat in-jail [bankrupt]))))
+        (is (str/includes? (apply ending (concat in-jail [(take-over :baltic-ave) bankrupt])) "$50 bail"))))
+    (testing "but not when everything received was paid for"
+      (are [txs] (= "Leo goes bankrupt to the bank" (apply ending txs))
+        [give (bankrupt {:baltic-ave :paid :boardwalk :paid})]
+        [(mortgage :baltic-ave) give (take-over :baltic-ave) (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})]
+        [(mortgage :baltic-ave) {:type :unmortgage-property :player "B" :property :baltic-ave :cost 33} give
+         (bankrupt {:baltic-ave :paid :boardwalk :paid})]
+        [(mortgage :baltic-ave) (assoc give :status :decline) (bankrupt {:park-place :paid})]
+        [give {:type :mortgage-property :player "A" :property :baltic-ave :proceeds 30}
+         (bankrupt {:baltic-ave :mortgaged :boardwalk :paid})]))))
+
 (deftest completed-groups
   (are [entry txs monopolies] (= [entry] (entries txs monopolies))
     {:tx 1 :text "Nina buys Baltic Ave for $60 and completes the brown group" :moment :monopoly}
     [{:type :purchase :player "C" :property :baltic-ave :price 60}]
     [{:tx 1 :player "3" :group :brown}]
 
-    {:tx 1 :text "Leo completes the orange group in a trade with Omar" :moment :monopoly}
-    [{:type :trade :status :accept :from "B" :to "A" :asking {} :offering {:properties #{:new-york-ave}}}]
+    {:tx   1 :moment :monopoly
+     :text "Leo completes the orange group in a trade with Omar, who gets $500 for New York Ave"}
+    [{:type :trade :status :accept :from "B" :to "A" :asking {:cash 500} :offering {:properties #{:new-york-ave}}}]
     [{:tx 1 :player "1" :group :orange}]
 
-    {:tx 1 :text "Omar completes the light blue group in a trade with Leo" :moment :monopoly}
+    {:tx   1 :moment :monopoly
+     :text "Omar completes the light blue group in a trade with Leo, who gets nothing for Vermont Ave"}
     [{:type :trade :status :accept :from "B" :to "A" :asking {:properties #{:vermont-ave}} :offering {}}]
     [{:tx 1 :player "2" :group :light-blue}]
 
     {:tx   1 :moment :monopoly
-     :text "Omar completes the red group and Leo completes the orange and blue groups in a trade"}
+     :text (str "Omar completes the red group and Leo completes the orange and blue groups in a trade "
+                "where Leo gets New York Ave and Boardwalk for Indiana Ave")}
     [{:type :trade :status :accept :from "B" :to "A"
       :asking {:properties #{:indiana-ave}} :offering {:properties #{:new-york-ave :boardwalk}}}]
     [{:tx 1 :player "1" :group :orange} {:tx 1 :player "2" :group :red} {:tx 1 :player "1" :group :blue}]
@@ -233,7 +374,7 @@
            (map (juxt :text :moment)
                 (entries [{:type :purchase :player "A" :property :baltic-ave :price 60}
                           {:type :purchase :player "A" :property :mediterranean-ave :price 60}]))))
-    (is (= ["Leo buys Baltic Ave for $60" "Leo accepts a trade from Omar"]
+    (is (= ["Leo buys Baltic Ave for $60" "Leo accepts Omar's offer of Mediterranean Ave for nothing"]
            (texts {:type :purchase :player "A" :property :baltic-ave :price 60}
                   {:type :trade :status :accept :from "B" :to "A"
                    :asking {} :offering {:properties #{:mediterranean-ave}}})))))
@@ -241,7 +382,7 @@
 (deftest entries-count-transactions
   (is (= [[2 "Leo rolls 3 and moves to Baltic Ave"]
           [3 "Leo buys Baltic Ave for $60"]
-          [5 "Leo pays $325 to the bank (card)"]
+          [5 "Leo pays $325 to the bank"]
           [6 "Omar pays $100 tax to the bank"]]
          (map (juxt :tx :text)
               (entries (concat [{:type :roll :player "A" :roll [1 2]}

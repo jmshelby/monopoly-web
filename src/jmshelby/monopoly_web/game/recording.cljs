@@ -54,18 +54,6 @@
         :when (every? #(contains? properties %) names)]
     [seat group]))
 
-(defn- received
-  "The properties that a transaction gave to the player in this seat."
-  [{:keys [type] :as tx} seat-id]
-  (case type
-    :purchase          (when (= seat-id (:player tx)) [(:property tx)])
-    :auction-completed (when (= seat-id (:winner tx)) [(:property tx)])
-    :bankruptcy        (when (= seat-id (:to tx)) (keys (:properties tx)))
-    :trade             (when (= :accept (:status tx))
-                         (concat (when (= seat-id (:from tx)) (:properties (:asking tx)))
-                                 (when (= seat-id (:to tx)) (:properties (:offering tx)))))
-    nil))
-
 (defn- new-monopolies
   "Color groups completed between two states, each pinned to the last
   transaction that gave its owner a property of the group."
@@ -79,7 +67,7 @@
           :when (not (had full))
           :let [in-group? (set (group->names group))
                 seat-id   (:id (nth (:players after) seat))]]
-      {:tx     (first (last (filter (fn [[_ tx]] (some in-group? (received tx seat-id))) added)))
+      {:tx     (first (last (filter (fn [[_ tx]] (some in-group? (log/received tx seat-id))) added)))
        :player (:id (nth players seat))
        :group  group})))
 
@@ -87,9 +75,9 @@
 
 (defn- numbers
   "Totals for a finished game, as [{:title :rows [[label value]]}]."
-  [{:keys [transactions] :as state} players winner]
+  [{:keys [transactions] :as state} frames players winner]
   (let [{:keys [summary player-outcomes auctions]} (analysis/summarize-game state)
-        {:keys [total-turns total-transactions economics]} summary
+        {:keys [total-transactions economics]} summary
         seat-ids     (map :id (:players state))
         seat->name   (zipmap seat-ids (map :name players))
         seat->result (into {} (map (juxt :id identity)) player-outcomes)
@@ -99,7 +87,7 @@
         bankruptcies (matching {:type :bankruptcy})]
     (cond->
      [{:title "The game"
-       :rows  [["Turns" (number total-turns)]
+       :rows  [["Turns" (number (count frames))]
                ["Rolls, payments, trades and other events" (number total-transactions)]]}
       {:title "Players"
        :rows  (mapv (fn [{:keys [id name]} seat-id]
@@ -116,8 +104,8 @@
                 (money (reduce + (map :final-cash (filter playing? player-outcomes))))]
                ["Properties owned"
                 (str (:total-properties economics) " of " (count (:properties defs/board)))]
-               ["Taxes, cards and fees to the bank" (money (:money-to-bank economics))]
-               ["From the bank" (money (:money-from-bank economics))]
+               ["Taxes and card payments to the bank" (money (:money-to-bank economics))]
+               ["Collected at Go and from cards" (money (:money-from-bank economics))]
                ["Rent paid"
                 (money (reduce + (map :amount (matching {:type :payment :reason :rent}))))]
                ["Houses built" (how-many {:type :purchase-house :building-type :house})]
@@ -200,6 +188,17 @@
       (= 1 (count still-in)) {:status :won :winner (first still-in) :message nil}
       :else                  {:status :limit :winner nil :message nil})))
 
+(defn- with-boards
+  "Stores who owns what once for all the frames that share it, as it takes
+  up most of a recording. :boards has each version in the order they
+  appear, and a frame's :owners becomes an index into it."
+  [{:keys [frames] :as recording}]
+  (let [boards (vec (distinct (map :owners frames)))
+        index  (zipmap boards (range))]
+    (assoc recording
+           :boards boards
+           :frames (mapv #(update % :owners index) frames))))
+
 (defn record
   "Plays one game and records it. players are in playing order. The same
   seed plays the same game."
@@ -208,14 +207,15 @@
     (binding [rng/*rng* (rng/make seed)]
       (let [{:keys [state frames monopolies] :as game} (play-through players)
             outcome (outcome game players)]
-        {:seed    seed
-         :players (vec players)
-         :frames  frames
-         :moves   (into []
-                        (keep-indexed (fn [i {:keys [type after-cell]}]
-                                        (when (= :move type) [(inc i) after-cell])))
-                        (:transactions state))
-         :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
-                        (log/entries state players monopolies))
-         :numbers (numbers state players (:winner outcome))
-         :outcome outcome}))))
+        (with-boards
+          {:seed    seed
+           :players (vec players)
+           :frames  frames
+           :moves   (into []
+                          (keep-indexed (fn [i {:keys [type after-cell]}]
+                                          (when (= :move type) [(inc i) after-cell])))
+                          (:transactions state))
+           :log     (mapv #(assoc % :frame (frame-at-tx frames (:tx %)))
+                          (log/entries state players monopolies))
+           :numbers (numbers state frames players (:winner outcome))
+           :outcome outcome})))))

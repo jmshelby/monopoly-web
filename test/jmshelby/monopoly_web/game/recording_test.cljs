@@ -30,29 +30,52 @@
        (map (juxt :owner (comp :group-name :def)))
        set))
 
+(defn- owned-in-engine
+  "What a recording should show of who owns what, from the engine's state."
+  [{:keys [players]}]
+  (into {}
+        (for [[seat {:keys [properties]}] (map-indexed vector players)
+              [property {:keys [house-count]}] properties]
+          [property {:player seat :houses house-count}])))
+
+(defn- owners
+  "Who owns what in a frame of a recording."
+  [recording frame]
+  (nth (:boards recording) (:owners frame)))
+
 (defn- record-with-steps
-  "A recording, plus how the engine left the players, and every change of
-  who owns full groups: [transactions before the step, transactions after
-  it, newly full groups]."
+  "A recording, plus how the engine left the players, who owned what after
+  each number of transactions, and every change of who owns full groups:
+  [transactions before the step, transactions after it, newly full groups]."
   [seed]
   (let [advance core/advance-board
         steps   (atom [])
+        full    (atom #{})
+        owned   (atom {})
         end     (atom nil)]
     (with-redefs [core/advance-board
                   (fn [before]
-                    (let [after (advance before)
-                          new   (reduce disj (full-groups after) (full-groups before))]
-                      (when (seq new)
-                        (swap! steps conj [(count (:transactions before)) (count (:transactions after)) new]))
+                    (let [after (advance before)]
+                      (when (not= (map :properties (:players before)) (map :properties (:players after)))
+                        (let [now-full (full-groups after)
+                              new      (reduce disj now-full @full)]
+                          (when (seq new)
+                            (swap! steps conj [(count (:transactions before)) (count (:transactions after)) new]))
+                          (reset! full now-full)))
+                      (swap! owned assoc (count (:transactions after)) (owned-in-engine after))
                       (reset! end (mapv #(select-keys % [:status :cash]) (:players after)))
                       after))]
       {:recording (rec/record ps seed)
        :steps     @steps
+       :owned     @owned
        :end       @end})))
 
 (def games
   "Twenty recorded games, shared by the tests that need many."
   (delay (mapv record-with-steps (range 1 21))))
+
+(defn- rows [recording title]
+  (into {} (:rows (first (filter #(= title (:title %)) (:numbers recording))))))
 
 (defn- winning-game []
   (:recording (nth @games (dec won))))
@@ -62,6 +85,10 @@
 
 (def ^:private winning-game-in-engine
   (delay (engine-game 1500)))
+
+(def ^:private longest-game
+  "Railroad Barons rarely bankrupt each other, so they reach the step limit."
+  (delay (rec/record (mapv #(assoc % :strategy :railroad-baron) ps) 1)))
 
 (deftest a-finished-game
   (let [r (rec/record ps won) end (last (:frames r))]
@@ -74,12 +101,25 @@
     (is (= ps (:players r)))
     (is (apply < (map :tx (:frames r))))
     (is (= r (winning-game)))
-    (is (= r (edn/read-string (pr-str r))))
-    (is (< (count (pr-str r)) 200000))))
+    (is (= r (edn/read-string (pr-str r))))))
 
 (deftest every-recording-can-be-sent-as-text
-  (doseq [{r :recording} @games]
+  (doseq [r (cons @longest-game (map :recording @games))]
     (is (= r (edn/read-string (pr-str r))))))
+
+(deftest recordings-are-small-enough-for-a-phone
+  (is (< (count (pr-str (winning-game))) 100000))
+  (is (= :limit (get-in @longest-game [:outcome :status])))
+  (is (< (count (pr-str @longest-game)) 350000)))
+
+(deftest every-frame-shows-who-owns-what
+  (doseq [{:keys [recording owned]} @games
+          {:keys [tx] :as frame}    (:frames recording)]
+    (is (= (owned tx) (owners recording frame))))
+  (testing "each board is stored once, in the order they appear"
+    (doseq [{:keys [boards frames]} (cons @longest-game (map :recording @games))]
+      (is (apply distinct? boards))
+      (is (= (range (count boards)) (distinct (map :owners frames)))))))
 
 (deftest same-game-as-the-engine
   (let [r        (winning-game)
@@ -97,12 +137,8 @@
       (is (= (map :cell-residency (:players again)) (:cells end)))
       (is (= (for [{:keys [status cash]} (:players again)] (if (= :playing status) cash 0))
              (:cash end)))
-      (is (= (into {}
-                   (for [[seat {:keys [properties]}] (map-indexed vector (:players again))
-                         [property {:keys [house-count]}] properties]
-                     [property {:player seat :houses house-count}]))
-             (:owners end)))
-      (is (some #(pos? (:houses %)) (vals (:owners end)))))))
+      (is (= (owned-in-engine again) (owners r end)))
+      (is (some #(pos? (:houses %)) (vals (owners r end)))))))
 
 (deftest nothing-left-once-bankrupt
   (is (some (fn [{:keys [status cash]}] (and (= :bankrupt status) (pos? cash)))
@@ -118,7 +154,7 @@
                 since      (drop (:frame bankruptcy) frames)]]
     (is (seq since))
     (is (every? #(= [0 0] [((:cash %) seat) ((:worth %) seat)]) since))
-    (is (not-any? #(= seat (:player %)) (mapcat (comp vals :owners) since)))))
+    (is (not-any? #(= seat (:player %)) (mapcat (comp vals (partial owners recording)) since)))))
 
 (deftest log-lines-up-with-the-board
   (let [{:keys [log frames]} (winning-game)]
@@ -197,8 +233,10 @@
   (with-redefs [strategies/decide-fn (fn [& _] (fn [& _] (throw (js/Error. "boom"))))]
     (let [r (rec/record ps won)]
       (is (= {:status :error :winner nil :message "boom"} (:outcome r)))
-      (is (= [{:tx 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500] :owners {}}]
+      (is (= [{:tx 0 :cells [0 0 0 0] :worth [1500 1500 1500 1500] :cash [1500 1500 1500 1500] :owners 0}]
              (:frames r)))
+      (is (= [{}] (:boards r)))
+      (is (= "1" (get (rows r "The game") "Turns")))
       (is (= [] (:log r) (:moves r)))
       (is (= r (edn/read-string (pr-str r))))))
   (with-redefs [core/advance-board (fn [state]
@@ -206,8 +244,29 @@
                                          (update :players (partial mapv #(assoc % :status :bankrupt)))))]
     (is (= {:status :error :winner nil :message "Everyone went bankrupt"} (:outcome (rec/record ps won))))))
 
-(defn- rows [recording title]
-  (into {} (:rows (first (filter #(= title (:title %)) (:numbers recording))))))
+(deftest the-last-player-left-at-the-step-limit-wins
+  (let [last-step (assoc @winning-game-in-engine :status :playing)
+        winner    (get-in (winning-game) [:outcome :winner])]
+    (with-redefs [play/max-steps     0
+                  core/advance-board (constantly last-step)]
+      (is (= {:status :won :winner winner :message nil} (:outcome (rec/record ps won)))))))
+
+(deftest a-game-that-ends-without-a-roll-has-a-last-frame
+  (let [limit 34
+        end   (engine-game limit)
+        rolls (count (filter #(= :roll (:type %)) (:transactions end)))]
+    (is (= :purchase-house (:type (peek (:transactions end)))) "a limit that stops the game while a player builds")
+    (with-redefs [play/max-steps limit]
+      (let [{:keys [frames] :as r} (rec/record ps won)
+            [at-roll at-end]       (take-last 2 frames)
+            houses                 #(reduce + (map :houses (vals (owners r %))))]
+        (is (= (inc rolls) (count frames)))
+        (is (= (count (:transactions end)) (:tx at-end)))
+        (is (= (map :cash (:players end)) (:cash at-end)))
+        (is (= (owned-in-engine end) (owners r at-end)))
+        (is (< (houses at-roll) (houses at-end)))
+        (testing "which counts as a turn, as it does on screen"
+          (is (= (str (count frames)) (get (rows r "The game") "Turns"))))))))
 
 (deftest numbers-cover-the-whole-game
   (let [r            (winning-game)
@@ -218,20 +277,20 @@
         winner       (get-in r [:outcome :winner])
         end          (last (:frames r))
         seat         (.indexOf (map :id ps) winner)]
-    (is (= {"Turns" (how-many [:roll nil nil])
+    (is (= {"Turns" (str (count (:frames r)))
             "Rolls, payments, trades and other events" (str (count txs))}
            (rows r "The game")))
     (is (= (into {} (for [{:keys [id name]} ps]
                       [name (if (= id winner)
                               (str "Won, with " (labels/money ((:cash end) seat)) " in cash, "
-                                   (count (:owners end)) " properties and a net worth of "
+                                   (count (owners r end)) " properties and a net worth of "
                                    (labels/money ((:worth end) seat)))
                               "Bankrupt")]))
            (rows r "Players")))
     (is (= {"Cash of players still in"            (labels/money ((:cash end) seat))
-            "Properties owned"                    (str (count (:owners end)) " of 28")
-            "Taxes, cards and fees to the bank"   (total #(= :bank (:to %)))
-            "From the bank"                       (total #(= :bank (:from %)))
+            "Properties owned"                    (str (count (owners r end)) " of 28")
+            "Taxes and card payments to the bank" (total #(= :bank (:to %)))
+            "Collected at Go and from cards"      (total #(= :bank (:from %)))
             "Rent paid"                           (total #(= :rent (:reason %)))
             "Houses built"                        (how-many [:purchase-house nil :house])
             "Hotels built"                        (how-many [:purchase-house nil :hotel])}

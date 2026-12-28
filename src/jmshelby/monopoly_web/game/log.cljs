@@ -38,7 +38,6 @@
   (-> text
       (str/replace #"^\*|\*$" "")
       (str/replace #" - MONOPOLY FORMED \(.*\)$" "")
-      (str/replace #"(proposes|accepts|declines) trade" "$1 a trade")
       (str/replace "draws card:" "draws a card:")
       (str/replace "uses Get Out" "uses a Get Out")
       (str/replace "tax to bank" "tax to the bank")
@@ -59,26 +58,31 @@
   (when groups
     (str " and completes " (groups-text groups))))
 
-(defn- trade-text [{:keys [from to]} completed]
-  (case (mapv #(contains? completed %) [from to])
-    [true true]  (str from " completes " (groups-text (completed from)) " and "
-                      to " completes " (groups-text (completed to)) " in a trade")
-    [true false] (str from " completes " (groups-text (completed from)) " in a trade with " to)
-    [false true] (str to " completes " (groups-text (completed to)) " in a trade with " from)
-    nil))
+(defn- a-or-number [n word]
+  (if (= 1 n) (str "a " word) (counted n word)))
 
-(defn- bankruptcy-text
-  [{:keys [player to cash cash-from-assets properties] :or {cash-from-assets 0}} completed]
-  (let [cash (+ cash cash-from-assets)
-        gets (cond-> []
-               (pos? cash)      (conj (money cash))
-               (seq properties) (conj (counted (count properties) "property" "properties")))]
-    (str player " goes bankrupt to "
-         (cond
-           (= :bank to)             "the bank"
-           (contains? completed to) (str to ", who completes " (groups-text (completed to)))
-           (seq gets)               (str to ", who gets " (join-names gets))
-           :else                    to))))
+(defn- side-text
+  "What one side of a trade holds."
+  [{:keys [cash properties cards]}]
+  (let [in-board-order (filter (set properties) (map :name (:cells defs/board)))
+        items          (cond-> (mapv labels/property-label in-board-order)
+                         (pos? (or cash 0)) (->> (cons (money cash)))
+                         (seq cards)        (concat [(a-or-number (count cards) "Get Out of Jail Free card")]))]
+    (if (seq items) (join-names items) "nothing")))
+
+(defn- trade-text [{:keys [from to status asking offering]} completed]
+  (let [given  (side-text offering)
+        wanted (side-text asking)
+        offer  (str given " for " wanted)
+        full   (fn [player] (str player " completes " (groups-text (completed player))))]
+    (case (mapv #(contains? completed %) [from to])
+      [true true]  (str (full from) " and " (full to) " in a trade where " to " gets " offer)
+      [true false] (str (full from) " in a trade with " to ", who gets " offer)
+      [false true] (str (full to) " in a trade with " from ", who gets " wanted " for " given)
+      (case status
+        :proposal (str from " offers " to " " offer)
+        :accept   (str to " accepts " from "'s offer of " offer)
+        :decline  (str to " declines " from "'s offer of " offer)))))
 
 ;; Workaround for a core issue: a repair card is two payments, for houses and
 ;; for hotels, and the log shows only the first.
@@ -91,13 +95,13 @@
                           (get-in % [:card :card.cash/multiplier]))
                         txs)]
     (cond
-      (= :bank from)     (str to " collects " (money amount) " from the bank")
-      (empty? repairing) (str from " pays " (money amount) " to the bank")
-      (zero? amount)     (str from " has no " (str/join " or " repairing) " to pay for")
-      :else              (str from " pays " (money amount) " to the bank (card)"))))
+      (= :bank from) (str to " collects " (money amount) " from the bank")
+      (zero? amount) (str from " has no " (str/join " or " repairing) " to pay for")
+      :else          (str from " pays " (money amount) " to the bank"))))
 
 ;; Workaround for a core issue: when the houses on a repair card bankrupt a
 ;; player, the engine still records their payment for the hotels, of $0.
+;; https://github.com/jmshelby/monopoly/issues/57
 
 (defn- without-payments-when-out [lines transactions]
   (let [out-since (into {} (keep-indexed (fn [i {:keys [type player]}]
@@ -130,37 +134,132 @@
 (defn- property-group [property]
   (:group-name (get (util/board-prop->def defs/board) property)))
 
+(defn- hotel? [{:keys [building-type]}]
+  (= :hotel building-type))
+
 (defn- buildings-text
-  "\"a house on Baltic Ave\", or how many on each color group."
-  [[{:keys [building-type property]} & more :as txs]]
-  (if more
-    (join-names
-     (for [group (distinct (map (comp property-group :property) txs))
-           :let [on-group (filter #(= group (property-group (:property %))) txs)
-                 {:keys [house hotel]} (frequencies (map :building-type on-group))]]
-       (str (join-names (cond-> []
-                          house (conj (counted house "house"))
-                          hotel (conj (counted hotel "hotel"))))
-            " on " (groups-text [group]))))
-    (str "a " (name building-type) " on " (labels/property-label property))))
+  "\"a house on Baltic Ave\", or how many on each color group. A hotel
+  replaces 4 houses, and is sold back to 4 houses, so houses bought or sold
+  along with a hotel on the same property aren't mentioned."
+  [txs]
+  (join-names
+   (for [group (distinct (map (comp property-group :property) txs))
+         :let [on-group   (filter #(= group (property-group (:property %))) txs)
+               properties (distinct (map :property on-group))
+               hotels     (set (map :property (filter hotel? on-group)))
+               houses     (remove (comp hotels :property) on-group)]]
+     (str (join-names (cond-> []
+                        (seq houses) (conj (a-or-number (count houses) "house"))
+                        (seq hotels) (conj (a-or-number (count hotels) "hotel"))))
+          " on " (if (next properties)
+                   (groups-text [group])
+                   (labels/property-label (first properties)))))))
+
+(defn- houses-left-text
+  "What a sale leaves where there were hotels."
+  [txs]
+  (let [hotels (set (map :property (filter hotel? txs)))
+        sold   (count (filter (comp hotels :property) txs))
+        left   (- (* 5 (count hotels)) sold)]
+    (when (pos? left)
+      (str ", leaving " (a-or-number left "house") " where the " (if (next hotels) "hotels were" "hotel was")))))
 
 (defn- lifted-mortgages-text [txs]
   (str (if (next txs) "mortgages on " "mortgage on ")
        (join-names (map (comp labels/property-label :property) txs))))
 
-(defn- acquisition-text [{:keys [to-player from-player property acquisition-style mortgage-final-fee]}]
-  (str to-player " gets " (labels/property-label property) " from " from-player
-       (if (= [:mortgaged :pay-mortgage] acquisition-style)
-         (str " and pays " (money mortgage-final-fee) " to lift its mortgage")
-         (str ", still mortgaged, and pays " (money mortgage-final-fee) " interest"))))
+(defn- left-mortgaged?
+  "Whether a property is mortgaged after these transactions, latest first."
+  [property txs]
+  (let [[{:keys [type to-player acquisition-style]} previous] (filter #(= property (:property %)) txs)]
+    (case type
+      :mortgage-property true
+      :acquisition       (or (= [:mortgaged :pay-interest] acquisition-style)
+                             (= [:mortgage-property to-player] ((juxt :type :player) previous)))
+      false)))
+
+(defn- acquisition-text
+  [{:keys [to-player from-player property acquisition-style mortgage-final-fee] :as tx} earlier]
+  (let [fee (money mortgage-final-fee)]
+    (str to-player " gets " (labels/property-label property) " from " from-player
+         (cond
+           (= [:mortgaged :pay-interest] acquisition-style)
+           (str ", still mortgaged, and pays " fee " interest")
+           ;; Workaround for a core issue: a player can raise the money to lift a mortgage by
+           ;; mortgaging the same property, which then stays mortgaged.
+           ;; https://github.com/jmshelby/monopoly/issues/58
+           (left-mortgaged? property (cons tx earlier))
+           (str " and pays " fee " to the bank. It stays mortgaged, because " to-player
+                " mortgaged it again to raise the money")
+           :else
+           (str " and pays " fee " to lift its mortgage")))))
+
+;; ======= Bankruptcies ========================
+
+(defn received
+  "The properties that a transaction gave to a player."
+  [{:keys [type] :as tx} player]
+  (case type
+    :purchase          (when (= player (:player tx)) [(:property tx)])
+    :auction-completed (when (= player (:winner tx)) [(:property tx)])
+    :bankruptcy        (when (= player (:to tx)) (keys (:properties tx)))
+    :trade             (when (= :accept (:status tx))
+                         (concat (when (= player (:from tx)) (:properties (:asking tx)))
+                                 (when (= player (:to tx)) (:properties (:offering tx)))))
+    nil))
+
+(defn- unpaid-mortgage-text
+  "What a bankrupt player couldn't pay for a mortgaged property they had just
+  been given, if that's the reason. earlier is the latest transaction first."
+  [{:keys [player properties]} earlier]
+  (let [[since [given & before]] (split-with (comp #{:acquisition :mortgage-property :sell-house} :type) earlier)
+        paid-for (set (map :property (filter #(= :acquisition (:type %)) since)))]
+    (when-let [unpaid (first (filter #(and (contains? properties %)
+                                           (not (paid-for %))
+                                           (left-mortgaged? % before))
+                                     (received given player)))]
+      (let [{:keys [mortgage]} (get (util/board-prop->def defs/board) unpaid)
+            label              (labels/property-label unpaid)]
+        (if (= :mortgaged (:status (properties unpaid)))
+          (str (money (util/mortgage-interest-fee mortgage)) " interest on " label "'s mortgage")
+          (str (money (util/unmortgage-cost mortgage)) " to lift the mortgage on " label))))))
+
+(defn- unpaid-bail-text
+  "Bail, if a bankrupt player owed it for a third roll in jail without a
+  double. The engine doesn't record that roll."
+  [{:keys [player]} earlier]
+  (let [last-three (->> earlier
+                        (filter #(and (= player (:player %)) (#{:roll :move :bail} (:type %))))
+                        (take 3)
+                        (map #(or (:driver %) (:type %))))]
+    (when (= [:roll :roll :incarceration] last-three)
+      (str (money (some :bail (:cells defs/board))) " bail after a third roll in jail without a double"))))
+
+(defn- bankruptcy-text
+  [{:keys [player to cash cash-from-assets properties] :or {cash-from-assets 0} :as tx} completed earlier]
+  (let [cash   (+ cash cash-from-assets)
+        gets   (cond-> []
+                 (pos? cash)      (conj (money cash))
+                 (seq properties) (conj (counted (count properties) "property" "properties")))
+        unpaid (when (= :bank to)
+                 (or (unpaid-mortgage-text tx earlier) (unpaid-bail-text tx earlier)))]
+    (str player " goes bankrupt to "
+         (cond
+           unpaid                   (str "the bank, unable to pay " unpaid)
+           (= :bank to)             "the bank"
+           (contains? completed to) (str to ", who completes " (groups-text (completed to)))
+           (seq gets)               (str to ", who gets " (join-names gets))
+           :else                    to))))
+
+;; ======= Every entry =========================
 
 (defn- total [k txs]
   (money (reduce + (map k txs))))
 
 (defn- rewritten
   "The text of an entry, from the transactions it covers, or nil if the
-  engine's own will do."
-  [[{:keys [type player property] :as tx} :as txs] completed]
+  engine's own will do. earlier is the transactions before it, latest first."
+  [[{:keys [type player property] :as tx} :as txs] completed earlier]
   (let [property (when property (labels/property-label property))]
     (case type
       :roll                (roll-text txs)
@@ -168,21 +267,22 @@
       :purchase            (str player " buys " property " for " (money (:price tx))
                                 (and-completes (completed player)))
       :purchase-house      (str player " builds " (buildings-text txs) " for " (total :price txs))
-      :sell-house          (str player " sells " (buildings-text txs) " for " (total :proceeds txs))
+      :sell-house          (str player " sells " (buildings-text txs) " for " (total :proceeds txs)
+                                (houses-left-text txs))
       :liquidate-assets    (str player " sells all houses and hotels for " (money (:proceeds tx)))
       :payment             (case (:reason tx)
                              :card      (card-payment-text txs)
-                             :allowance (str (:to tx) " collects " (money (:amount tx)) " for passing Go")
+                             :allowance (str (:to tx) " collects " (money (:amount tx)) " at Go")
                              nil)
       :unmortgage-property (str player " lifts the " (lifted-mortgages-text txs) " for " (total :cost txs))
-      :acquisition         (acquisition-text tx)
+      :acquisition         (acquisition-text tx earlier)
       :bail                (let [[means _ roll] (:means tx)]
                              (when (= :roll means)
                                (str player " gets out of jail with a double " (first roll))))
       :trade               (trade-text tx completed)
-      :bankruptcy          (bankruptcy-text tx completed)
+      :bankruptcy          (bankruptcy-text tx completed earlier)
       ;; Workaround for a core issue: after a bankruptcy this can name the wrong player,
-      ;; so nobody is named.
+      ;; so nobody is named. https://github.com/jmshelby/monopoly/issues/56
       :auction-initiated   (if-let [declined-by (:declined-by tx)]
                              (str declined-by " doesn't buy " property ", so it goes to auction")
                              (str "The bank puts " property " up for auction"))
@@ -214,11 +314,12 @@
         ends         (concat (map (comp dec first) (rest lines)) [(count transactions)])]
     (mapv (fn [[start text] end]
             (let [txs       (subvec transactions (dec start) end)
+                  earlier   (rseq (subvec transactions 0 (dec start)))
                   completed (->> monopolies
                                  (filter #(<= start (:tx %) end))
                                  (group-by (comp id->mark :player)))
                   completed (update-vals completed #(map :group %))]
               {:tx     end
-               :text   (put-names-in (or (rewritten txs completed) (tidy text)) mark->name)
+               :text   (put-names-in (or (rewritten txs completed earlier) (tidy text)) mark->name)
                :moment (moment (first txs) completed)}))
           lines ends)))

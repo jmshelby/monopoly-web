@@ -100,8 +100,11 @@
     (map? x)    (into {} (map (fn [[k v]] [k (shape v)])) x)
     (vector? x) (set (map shape x))))
 
+(def real-games
+  (delay (mapv #(play/play-game ps % nil) [42 7])))
+
 (deftest hand-written-results-look-like-real-ones
-  (let [real (play/play-game ps 42 nil)]
+  (let [real (first @real-games)]
     (is (seq (:sample-auctions real)))
     (is (= (shape real) (shape (first eventful))))
     (is (= (shape (assoc real :sample-auctions [])) (shape (game {}))))))
@@ -216,7 +219,7 @@
            (rows (r/report (r/stats tied 0) tied ps) "Speed")))))
 
 (deftest report-of-real-games
-  (let [results (mapv #(play/play-game ps % nil) [42 7])
+  (let [results @real-games
         report  (r/report (r/stats results 2000) results ps)]
     (is (every? string? (mapcat (comp flatten :rows) report)))
     (is (not-any? #(re-find #"NaN|Infinity|null|undefined|:" (str/replace % "Example:" ""))
