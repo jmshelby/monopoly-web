@@ -2,6 +2,7 @@
   "Showdown: many games between the same players, and who won them."
   (:require
    [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.device :as device]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.labels :refer [number]]
@@ -27,12 +28,12 @@
   [:div.how-many {:role "group" :aria-labelledby "how-many"}
    [:h2#how-many "How many games?"]
    [:div.chips
-    (for [games [25 50 100 250 500 750]]
+    (for [games (device/games-to-pick (device/touch?))]
       ^{:key games}
       [:button {:type         "button"
                 :aria-pressed (= games chosen)
                 :on-click     #(re-frame/dispatch [::events/set-games games])}
-       games])]])
+       (number games)])]])
 
 (defn- setup-screen [{:keys [games results]}]
   (let [can-run? @(re-frame/subscribe [::subs/can-run?])]
@@ -49,7 +50,7 @@
                :disabled         (not can-run?)
                :aria-describedby (when-not can-run? "names-to-fix")}
        [::events/start-showdown]
-       (str "Run " games " games")]
+       (str "Run " (number games) " games")]
       [setup/names-to-fix]]]))
 
 ;; ======= Results =============================

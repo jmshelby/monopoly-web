@@ -5,6 +5,7 @@
    [jmshelby.monopoly.rng :as rng]
    [jmshelby.monopoly.util.time :as time]
    [jmshelby.monopoly-web.db :as db]
+   [jmshelby.monopoly-web.device :as device]
    [jmshelby.monopoly-web.game.results :as results]
    [jmshelby.monopoly-web.labels :refer [counted]]
    [jmshelby.monopoly-web.player-templates :as templates]
@@ -181,14 +182,32 @@
                       (or message "The run stopped because of an error.")))
     watch))
 
+(defn- count-up [{:keys [results started-at] :as run}]
+  (assoc run :stats (results/stats results (time/elapsed-ms started-at (time/now)))))
+
+(defn- add-results
+  "The statistics go through every result again, which takes a while when there
+  are thousands. So they wait until there are 5% more, or the run ends."
+  [run more]
+  (let [{:keys [results stats] :as run} (update run :results into more)]
+    (cond-> run
+      (<= (* 1.05 (:total-games stats 0)) (count results)) count-up)))
+
+(defn- count-the-last
+  "The statistics of all results, if some weren't counted yet."
+  [{:keys [results stats] :as run}]
+  (cond-> run
+    (< (:total-games stats 0) (count results)) count-up))
+
 (defn- end-run [db {:keys [status message line reload?]}]
   (-> (if (= :watch (get-in db [:run :owner]))
         (update db :watch end-loading status message reload?)
-        (update db (get-in db [:run :owner]) assoc
-                :status  status
-                :message message
-                :line    line
-                :reload? reload?))
+        (update db (get-in db [:run :owner])
+                #(assoc (count-the-last %)
+                        :status  status
+                        :message message
+                        :line    line
+                        :reload? reload?)))
       (assoc :run nil)))
 
 (defn start-run
@@ -208,12 +227,6 @@
   "False for a run that was replaced, which can still send something."
   [db run-id]
   (and (:run db) (= run-id (get-in db [:run :id]))))
-
-(defn- add-results [{:keys [results started-at] :as run} more]
-  (let [results (into results more)]
-    (assoc run
-           :results results
-           :stats   (results/stats results (time/elapsed-ms started-at (time/now))))))
 
 (defn- show-game
   "Puts a recording up for watching, and plays it if play? is true."
@@ -427,7 +440,7 @@
   [text]
   (when-let [digits (re-matches #"\d+" (str/trim text))]
     (let [games (js/parseInt digits)]
-      (when (<= 1 games 750)
+      (when (<= 1 games (device/max-games))
         games))))
 
 (re-frame/reg-event-fx

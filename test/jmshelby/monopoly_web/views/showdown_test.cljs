@@ -43,16 +43,17 @@
     (is (re-find #"computer players" html))
     (is (re-find #"strategy for each: how it buys, builds and trades" html))
     (is (str/includes? html "Seats and first turn are random every game, so nobody gets a lasting edge."))
-    (is (= [["false" "25"] ["false" "50"] ["true" "100"] ["false" "250"] ["false" "500"] ["false" "750"]]
-           (map rest (re-seq #"aria-pressed=\"(\w+)\"[^>]*>(\d+)<" html))))
+    (is (= [["false" "25"] ["true" "100"] ["false" "250"] ["false" "1,000"]
+            ["false" "2,500"] ["false" "5,000"] ["false" "10,000"]]
+           (map rest (re-seq #"aria-pressed=\"(\w+)\"[^>]*>([\d,]+)<" html))))
     (is (re-find #"<button[^>]*>Run 100 games" html))
     (is (not (re-find #"Goes first" html))))
   (testing "any of the big runs can be picked"
     (dispatch [::events/set-games 250])
     (is (not (str/includes? (screen) "Big runs")))
-    (doseq [games [500 750]]
+    (doseq [[games text] {1000 "1,000", 10000 "10,000"}]
       (dispatch [::events/set-games games])
-      (is (str/includes? (screen) (str "Run " games " games")))))
+      (is (str/includes? (screen) (str "Run " text " games")))))
   (testing "a name that can't be used blocks the run"
     (is (not (re-find #"<button[^>]*disabled=\"\"[^>]*>Run|another name" (screen))))
     (dispatch [::events/type-name "a" "Nina"])

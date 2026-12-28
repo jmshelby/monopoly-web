@@ -28,9 +28,10 @@ const bars = page => page.locator('.win')
 
 const startShowdown = async (page, games) => {
   await page.goto('/showdown')
-  await button(page, String(games)).click()
-  await button(page, `Run ${games} games`).click()
-  await expect(heading(page)).toHaveText(`Running ${games} games`)
+  const text = games.toLocaleString('en-US')
+  await button(page, text).click()
+  await button(page, `Run ${text} games`).click()
+  await expect(heading(page)).toHaveText(`Running ${text} games`)
 }
 
 const finished = page =>
@@ -459,8 +460,8 @@ test('the bars stay in view on a phone, with the whole screen between them', asy
 test('the button that starts a showdown stays above the bar at the bottom', async ({page}) => {
   await page.setViewportSize({width: 390, height: 700})
   await page.goto('/showdown')
-  await button(page, '750').click()
-  const run = button(page, 'Run 750 games')
+  await button(page, '1,000').click()
+  const run = button(page, 'Run 1,000 games')
   for (const top of [0, 200, 100000]) {
     await scrollTo(page, top)
     const {y, height} = await run.boundingBox()
@@ -468,7 +469,7 @@ test('the button that starts a showdown stays above the bar at the bottom', asyn
     await expect(run).toBeInViewport({ratio: 1})
   }
   await run.click()
-  await expect(heading(page)).toHaveText('Running 750 games')
+  await expect(heading(page)).toHaveText('Running 1,000 games')
   await expect(heading(page)).toBeInViewport({ratio: 1})
   await button(page, 'Stop').click()
 })
@@ -683,8 +684,8 @@ test('the results so far have room for whatever they can say', async ({page}) =>
   await page.goto('/showdown')
   await nameBox(page, 1).fill('Bartholomew AB')
   await nameBox(page, 2).fill('Christopher AB')
-  await button(page, '750').click()
-  await button(page, 'Run 750 games').click()
+  await button(page, '1,000').click()
+  await button(page, 'Run 1,000 games').click()
   await firstResult(page)
   for (const width of [320, 360, 390, 430, 440, 560, 768, 1440]) {
     await page.setViewportSize({width, height: 844})
@@ -721,8 +722,8 @@ test('a showdown fits on a phone with text twice as large', async ({page}) => {
     return [e.textContent, text.left >= box.left + 2 && text.right <= box.right - 2]
   }))
   expect(numbers.filter(([, fits]) => !fits)).toEqual([])
-  await button(page, '750').click()
-  await button(page, 'Run 750 games').click()
+  await button(page, '1,000').click()
+  await button(page, 'Run 1,000 games').click()
   await firstResult(page)
   await openSections(page)
   await doubleText(page)
@@ -735,7 +736,7 @@ test('a showdown fits on a phone with text twice as large', async ({page}) => {
 })
 
 test('the navigation shows on every screen that a showdown is going', async ({page}) => {
-  await startShowdown(page, 750)
+  await startShowdown(page, 1000)
   const running = navItem(page, /^Showdown ?, running$/)
   await expect(running).toBeVisible()
   await navItem(page, 'Watch').click()
@@ -749,10 +750,10 @@ test('the navigation shows on every screen that a showdown is going', async ({pa
 
 test('stopping a big showdown keeps the results', async ({page}) => {
   await page.goto('/showdown')
-  await button(page, '750').click()
+  await button(page, '1,000').click()
   // Still under the mouse, which mustn't hide that it's chosen
-  await expect(button(page, '750')).toHaveCSS('background-color', 'rgb(207, 232, 213)')
-  await button(page, 'Run 750 games').click()
+  await expect(button(page, '1,000')).toHaveCSS('background-color', 'rgb(207, 232, 213)')
+  await button(page, 'Run 1,000 games').click()
   await firstResult(page)
   await button(page, 'Stop').click()
   await expect(page.getByText(/^Stopped after \d+ games?\.$/)).toBeVisible({timeout: 3000})
@@ -771,8 +772,8 @@ test('players who share a strategy each get their own results', async ({page}) =
   await strategies(page).nth(1).selectOption({label: 'Shark'})
   await nameBox(page, 1).fill('Boardwalk')
   await nameBox(page, 2).fill('*Leo*')
-  await button(page, '750').click()
-  await button(page, 'Run 750 games').click()
+  await button(page, '1,000').click()
+  await button(page, 'Run 1,000 games').click()
   await firstResult(page)
   await button(page, 'Stop').click()
   await expect(page.getByText(/^Stopped after/)).toBeVisible()
@@ -908,7 +909,7 @@ test('a run goes on when its screen is left, with the players it started with', 
 })
 
 test('a showdown leads to a game with the same players', async ({page}) => {
-  await startShowdown(page, 750)
+  await startShowdown(page, 1000)
   await firstResult(page)
   await button(page, 'Stop').click()
   const names = await bars(page).locator('span').allTextContents()
@@ -920,7 +921,7 @@ test('a showdown leads to a game with the same players', async ({page}) => {
 
 test('a showdown is smooth, and needs no connection once it has started', async ({page, context, isMobile}) => {
   test.skip(isMobile, 'Once is enough')
-  await startShowdown(page, 750)
+  await startShowdown(page, 1000)
   await firstResult(page)
   await context.setOffline(true)
   await page.evaluate(() => {
@@ -934,7 +935,7 @@ test('a showdown is smooth, and needs no connection once it has started', async 
     requestAnimationFrame(frame)
   })
   await finished(page)
-  await expect(page.getByText('750games played')).toBeVisible()
+  await expect(page.getByText('1,000games played')).toBeVisible()
   if (!process.env.CI) expect(await page.evaluate(() => window.longestGap)).toBeLessThan(200)
 })
 
@@ -943,8 +944,8 @@ test('without a connection, a showdown says so and can be tried again', async ({
   await expect(homeHeading(page)).toBeVisible()
   await context.setOffline(true)
   await navItem(page, 'Showdown').click()
-  await button(page, '750').click()
-  await button(page, 'Run 750 games').click()
+  await button(page, '1,000').click()
+  await button(page, 'Run 1,000 games').click()
   await expect(page.getByText("Couldn't load the games. Check your connection and try again.")).toBeVisible()
   await context.setOffline(false)
   await button(page, 'Run it again').click()
@@ -959,9 +960,9 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
   test.skip(isMobile, 'Phones have no keyboard')
   await page.goto('/showdown')
   const focused = page.locator(':focus')
-  await button(page, '750').focus()
+  await button(page, '1,000').focus()
   await page.keyboard.press('Space')
-  await expect(button(page, '750')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, '1,000')).toHaveAttribute('aria-pressed', 'true')
 
   await button(page, 'Add a player').focus()
   await page.keyboard.press('Enter')
@@ -983,9 +984,9 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Shuffle strategies')
   await page.keyboard.press('Tab')
-  await expect(focused).toHaveText('Run 750 games')
+  await expect(focused).toHaveText('Run 1,000 games')
   await page.keyboard.press('Enter')
-  await expect(focused).toHaveText('Running 750 games')
+  await expect(focused).toHaveText('Running 1,000 games')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Stop')
   await firstResult(page)
@@ -997,7 +998,7 @@ test('a showdown can be set up and run with a keyboard', async ({page, isMobile}
 
   // Also when it ends by itself
   await page.keyboard.press('Enter')
-  await expect(focused).toHaveText('Running 750 games')
+  await expect(focused).toHaveText('Running 1,000 games')
   await page.keyboard.press('Tab')
   await expect(focused).toHaveText('Stop')
   await finished(page)
@@ -1335,7 +1336,7 @@ test('a game can be stopped or left before it is ready', async ({page}) => {
 })
 
 test('watching a game stops a showdown, which says so', async ({page}) => {
-  await startShowdown(page, 750)
+  await startShowdown(page, 1000)
   await firstResult(page)
   await navItem(page, 'Watch').click()
   await button(page, 'Watch the game').click()
@@ -1357,7 +1358,7 @@ test('only one run goes on at a time', async ({page}) => {
     return workers
   }
   await holdGames(page, 6000)
-  await startShowdown(page, 750)
+  await startShowdown(page, 1000)
   const poolSize = await page.evaluate(() => {
     const spare = Math.max(1, navigator.hardwareConcurrency - 1)
     return matchMedia('(pointer: coarse)').matches ? Math.min(2, spare) : spare
@@ -1371,8 +1372,8 @@ test('only one run goes on at a time', async ({page}) => {
   // Before the game is ready
   await navItem(page, 'Showdown').click()
   await button(page, 'Change players').click()
-  await button(page, 'Run 750 games').click()
-  await expect(heading(page)).toHaveText('Running 750 games')
+  await button(page, 'Run 1,000 games').click()
+  await expect(heading(page)).toHaveText('Running 1,000 games')
   await newWorkers(poolSize, game)
   await navItem(page, 'Watch').click()
   await expect(heading(page)).toHaveText('There’s no game to watch')
@@ -1586,13 +1587,17 @@ test('the starter player runs in the Lab', async ({page, isMobile}) => {
   }
 })
 
-test('the Lab says what is wrong with the number of games', async ({page}) => {
+test('the Lab says what is wrong with the number of games', async ({page, isMobile}) => {
+  const most = isMobile ? 2500 : 10000
+  const problem = page.getByText(`Enter a number from 1 to ${most.toLocaleString('en-US')}`)
   await page.goto('/lab')
-  await gamesBox(page).fill('')
-  await expect(page.getByText('Enter a number from 1 to 750')).toBeVisible()
-  await expect(button(page, 'Run')).toBeDisabled()
-  await gamesBox(page).fill('750')
-  await expect(page.getByText('Enter a number from 1 to 750')).toHaveCount(0)
+  for (const wrong of ['', String(most + 1)]) {
+    await gamesBox(page).fill(wrong)
+    await expect(problem).toBeVisible()
+    await expect(button(page, 'Run')).toBeDisabled()
+  }
+  await gamesBox(page).fill(String(most))
+  await expect(problem).toHaveCount(0)
   await expect(button(page, 'Run')).toBeEnabled()
 })
 
