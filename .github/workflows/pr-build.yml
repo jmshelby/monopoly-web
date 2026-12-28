@@ -35,5 +35,11 @@ jobs:
     - name: Run tests
       run: npm test
 
-    - name: Build ClojureScript
-      run: clojure -M -m shadow.cljs.devtools.cli compile app worker
+    - name: Build the site
+      run: npm run release
+
+    - name: Install browsers
+      run: npx playwright install --with-deps chromium webkit
+
+    - name: Run browser tests
+      run: npm run e2e

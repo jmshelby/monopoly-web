@@ -19,6 +19,10 @@ pom.xml.asc
 /.shadow-cljs/
 .shadow-cljs/
 
+# Browser tests
+/test-results/
+/playwright-report/
+
 # Node modules and npm stuff
 /node_modules/
 npm-debug.log*

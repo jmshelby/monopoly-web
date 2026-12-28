@@ -5,9 +5,10 @@
    [clojure.core.async :as async]
    [jmshelby.monopoly-web.events :as events]
    [jmshelby.monopoly-web.routes :as routes]
-   [jmshelby.monopoly-web.views-simple :as views]
    [jmshelby.monopoly-web.config :as config]
-   [jmshelby.monopoly-web.styles :as styles]
+   [jmshelby.monopoly-web.views.home]
+   [jmshelby.monopoly-web.views.shell :refer [shell]]
+   [jmshelby.monopoly-web.views-simple]
    [jmshelby.monopoly.simulation :as core-sim]
    [jmshelby.monopoly-web.player-eval :as player-eval]))
 
@@ -19,7 +20,7 @@
   (re-frame/clear-subscription-cache!)
   (let [root-el (.getElementById js/document "app")]
     (rdom/unmount-component-at-node root-el)
-    (rdom/render [views/simple-main-panel] root-el)))
+    (rdom/render [shell] root-el)))
 
 (defn- wait-for-next-game
   [chan completion-event]

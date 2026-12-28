@@ -27,7 +27,7 @@
 (defn- range-text [{:keys [min max avg median]}]
   (str (number min) " to " (number max) ", typically " (number median) ", average " (number avg)))
 
-(defn- strategy-label [id]
+(defn strategy-label [id]
   (if (= :custom id)
     "Your player"
     (:label (strategies/entry id))))

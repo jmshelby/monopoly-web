@@ -45,28 +45,6 @@
       (when @!view
         (.destroy @!view)))))
 
-;; Simple HTML-based components without re-com
-(defn simple-battle-opoly-panel []
-  [:div {:style {:text-align "center" :padding "2em 1em"}}
-   [:h1 "Monopolyistics"]
-   [:div
-    [:button {:class "btn-primary"
-              :style {:display "block" :margin "1em auto"}
-              :on-click #(do
-                          (re-frame/dispatch [::events/set-game-mode :single])
-                          (re-frame/dispatch [::events/navigate :setup]))}
-     "Single Game w/Deep Analysis"]
-    [:button {:class "btn-primary"
-              :style {:display "block" :margin "1em auto"}
-              :on-click #(do
-                          (re-frame/dispatch [::events/set-game-mode :bulk])
-                          (re-frame/dispatch [::events/navigate :setup]))}
-     "Run lots of games w/stats"]
-    [:button {:class "btn-info"
-              :style {:display "block" :margin "1em auto"}
-              :on-click #(re-frame/dispatch [::events/navigate :player-lab])}
-     "Player Lab"]]])
-
 ;; ----- Player profiles -------------------
 
 (defn profile-label
@@ -443,16 +421,14 @@
            [:p "Simulation results will appear here after running the code."]])]])))
 
 ;; Panel routing for simple components
-(defmethod routes/panels :battle-opoly-panel [] [simple-battle-opoly-panel])
-(defmethod routes/panels :setup-panel [] [simple-setup-panel])
-(defmethod routes/panels :single-game-panel [] [simple-single-game-panel])
-(defmethod routes/panels :bulk-simulation-panel [] [simple-bulk-simulation-panel])
-(defmethod routes/panels :player-lab-panel [] [simple-player-lab-panel])
 
-;; Simple main panel
-(defn simple-main-panel []
-  (let [active-panel (re-frame/subscribe [::subs/active-panel])]
-    [:div {:style {:height "100vh"}}
-     (if @active-panel
-       (routes/panels @active-panel)
-       [:div "Loading..."])]))
+(defn- old-screen
+  "Keeps the styles in old.css away from the rest of the site."
+  [screen]
+  [:div.old [screen]])
+
+(defmethod routes/panels :showdown [_] [old-screen simple-setup-panel])
+(defmethod routes/panels :watch [_] [old-screen simple-setup-panel])
+(defmethod routes/panels :single-game [_] [old-screen simple-single-game-panel])
+(defmethod routes/panels :bulk-simulation [_] [old-screen simple-bulk-simulation-panel])
+(defmethod routes/panels :lab [_] [old-screen simple-player-lab-panel])

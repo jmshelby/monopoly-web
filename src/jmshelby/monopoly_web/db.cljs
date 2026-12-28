@@ -1,7 +1,7 @@
 (ns jmshelby.monopoly-web.db)
 
 (def default-db
-  {:active-panel :battle-opoly
+  {:active-panel nil
    :route-params {}
 
    ;; Game setup configuration

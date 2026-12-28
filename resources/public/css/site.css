@@ -1,0 +1,370 @@
+@font-face {
+  font-family: Jost;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/jost-latin-600-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/inter-latin-400-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/inter-latin-500-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/inter-latin-600-normal.woff2) format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0c1a15;
+  --panel: #13261f;
+  --panel2: #1b332a;
+  --line: #2a463b;
+  --ink: #edf5ef;
+  --dim: #a3b9ae;
+  --mint: #cfe8d5;
+  --go: #5fd08f;
+  --warn: #f3c74f;
+  /* Players, by their color */
+  --p0: #58aefc;
+  --p1: #f3c74f;
+  --p2: #c39bff;
+  --p3: #ff8264;
+  --p4: #7ce0d3;
+  --p5: #ff9ad5;
+  --heading: Jost, Futura, sans-serif;
+  /* The bar at the top, with its line */
+  --top: 65px;
+}
+
+/* ======= Basics ============================ */
+
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; background: var(--bg); }
+/* So the bar at the top doesn't cover what the keyboard moves to */
+html { scroll-padding-top: calc(var(--top) + 12px); }
+body { color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h1, h2, h3 { font-family: var(--heading); font-weight: 600; line-height: 1.1; margin: 0; }
+h1 { font-size: 34px; }
+h2 { font-size: 22px; }
+h3 { font-size: 18px; }
+p { margin: 0; }
+a { color: inherit; }
+svg { display: block; width: 100%; }
+
+button, select, input { font: inherit; color: inherit; }
+button, .button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--panel2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+button:disabled { opacity: .5; cursor: default; }
+.go { background: var(--go); color: #06150d; font-weight: 600; }
+.quiet { background: none; border: 1px solid var(--line); }
+/* Not on touch screens, where it would stay after a tap */
+@media (hover: hover) {
+  :is(button, .button):not(:disabled):hover { background: var(--line); }
+  .go:not(:disabled):hover { background: #7be0a6; }
+}
+select, input[type=number] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  font-size: 16px;
+}
+input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--go); }
+
+:is(a, button, select, summary, input, textarea):focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ======= Around every screen =============== */
+
+/* On a wide screen the page scrolls under the bar at the top. */
+#app {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+header, nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--top);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+header { padding-left: 20px; }
+header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+  font: 600 21px var(--heading);
+  text-decoration: none;
+}
+nav { gap: 4px; padding-right: 20px; }
+nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--dim);
+  font-weight: 500;
+  text-decoration: none;
+}
+nav a:hover { color: var(--ink); }
+nav [aria-current=page] { color: var(--ink); background: var(--panel2); }
+main { grid-column: 1 / -1; }
+main:focus { outline: none; }
+
+/* ======= Layout ============================ */
+
+.wrap { max-width: 1160px; margin: 0 auto; padding: 28px 20px 40px; }
+.col { display: grid; gap: 16px; align-content: start; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row > [hidden] { display: none; }
+.panel { background: var(--panel); border-radius: 14px; padding: 18px; }
+.dim { color: var(--dim); }
+.sm { font-size: 14px; }
+.warn { color: var(--warn); }
+.dot { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; }
+
+/* ======= Win rates ========================= */
+
+.wins { list-style: none; margin: 0; padding: 0; }
+.win { display: grid; grid-template-columns: 120px 1fr 60px; gap: 12px; align-items: center; padding: 7px 0; }
+.win span { overflow-wrap: anywhere; }
+.win small { display: block; color: var(--dim); font-size: 13px; }
+.win div { position: relative; height: 26px; border-radius: 4px; background: var(--panel2); }
+.win i { display: block; height: 100%; border-radius: 4px; transition: width .3s; }
+.win em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.win b { font: 600 20px var(--heading); text-align: right; }
+
+.figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.figs b { display: block; font: 600 28px/1.1 var(--heading); }
+
+.bar { height: 10px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--go); transition: width .3s; }
+
+/* ======= Expandable sections and tabs ====== */
+
+details { padding: 0 18px; border-radius: 14px; background: var(--panel); }
+summary { display: flex; align-items: center; min-height: 52px; font-weight: 500; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; margin-left: auto; color: var(--dim); font-size: 22px; }
+details[open] summary::after { content: "–"; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0 0 18px; }
+dt { color: var(--dim); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs button { padding: 0 12px; border-radius: 0; background: none; color: var(--dim); }
+.tabs [aria-selected=true] { color: var(--ink); box-shadow: inset 0 -3px var(--go); }
+
+/* ======= Home ============================== */
+
+.home { display: grid; gap: 44px; }
+.home h2 { font-size: 26px; }
+.hero { display: grid; grid-template-columns: 1fr minmax(0, 480px); gap: 48px; align-items: center; }
+.hero h1 { font-size: 48px; line-height: 1.05; }
+.hero .panel { display: grid; gap: 10px; }
+.hero .panel h2 { font-size: 22px; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 14px; }
+.how h3 { margin-bottom: 6px; }
+.watch-one { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 32px; align-items: center; }
+.folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
+.folk .panel { padding: 14px; }
+.folk .sm + .sm { margin-top: 6px; }
+.home > .row > div { flex: 1 1 260px; }
+
+/* ======= Board ============================= */
+
+.board { font-family: var(--heading); }
+/* Holds the board and whatever is written in the middle of it. */
+.on-board { position: relative; color: #17342a; font-family: var(--heading); font-weight: 600; text-align: center; }
+.turn { position: absolute; inset: 0; display: grid; align-content: center; font-size: 22px; line-height: 1.2; }
+.turn small { font-size: 14px; }
+
+/* ======= Setting up players ================ */
+
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.seats.line { grid-template-columns: minmax(0, 640px); }
+.seat {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 2fr) minmax(0, 3fr) 44px;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+.seat p { grid-column: 2 / 5; padding-left: 8px; }
+.seat .x { padding: 0; background: none; color: var(--dim); }
+.nm {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  font: 600 18px var(--heading);
+}
+.nm:hover { border-color: var(--line); }
+.pos { grid-column: 2 / 3; padding-left: 8px; color: var(--dim); font: 600 16px var(--heading); }
+.ord { display: flex; gap: 4px; margin-right: 4px; }
+.ord button { width: 44px; padding: 0; }
+.ord button:disabled { opacity: .35; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips [aria-pressed=true] { background: var(--mint); color: var(--bg); }
+.act { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 0; background: var(--bg); }
+.act .go { flex: 1; max-width: 320px; }
+
+/* ======= Watching a game =================== */
+
+.game { display: grid; grid-template-columns: minmax(0, 560px) 1fr; gap: 28px; }
+.say { position: absolute; inset: 44% 17% 14%; font-size: 24px; line-height: 1.2; }
+.sw {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 0 4px;
+  background: none;
+  color: var(--dim);
+  font-size: 14px;
+}
+.sw i { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--line); }
+.sw i::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.sw[aria-checked=true] i { background: var(--go); }
+.sw[aria-checked=true] i::after { left: 19px; }
+
+.stand { display: grid; grid-template-columns: 14px 140px 1fr 64px; gap: 4px 10px; align-items: center; padding: 6px 0; }
+.stand small { margin-left: 6px; color: var(--dim); font-size: 13px; }
+.stand i { display: block; height: 12px; min-width: 2px; border-radius: 3px; }
+.stand span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.out { opacity: .5; }
+
+.list { height: 230px; overflow: auto; }
+.list button {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 6px;
+  border-radius: 6px;
+  background: none;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.list button:hover, .list .now { background: var(--panel2); }
+.list span:first-child { color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* ======= Lab =============================== */
+
+.lab { display: flex; flex-direction: column; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); }
+.labbar { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.labbar h2 { flex: 1; }
+.labbar label { display: flex; align-items: center; gap: 8px; }
+.labbar input { width: 92px; }
+.labtabs { display: none; }
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; }
+.side { overflow: auto; padding: 20px; border-left: 1px solid var(--line); }
+.opp { display: grid; gap: 8px; }
+
+/* ======= Between a phone and a desktop ===== */
+
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr 1fr; gap: 32px; }
+  .hero h1 { font-size: 36px; }
+}
+
+/* ======= Phones ============================ */
+
+@media (max-width: 760px) {
+  h1 { font-size: 28px; }
+
+  /* The bars stay put and the screen between them scrolls. */
+  html, body { height: 100%; overflow: hidden; }
+  #app {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    height: 100%;
+    height: 100dvh;
+    min-height: 0;
+  }
+  header, nav { position: static; }
+  header { height: 55px; padding: 0 16px; }
+  main { grid-area: 2 / 1; overflow-y: auto; }
+  nav {
+    grid-area: 3 / 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+    height: auto;
+    padding: 4px;
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+    background: var(--panel);
+  }
+
+  .wrap { padding: 16px 16px 24px; }
+  .win { grid-template-columns: 84px 1fr 56px; }
+  .figs { grid-template-columns: 1fr 1fr; }
+
+  .home { gap: 40px; }
+  .hero, .how, .watch-one, .folk, .seats, .game { grid-template-columns: minmax(0, 1fr); }
+  .hero { gap: 20px; }
+  .how, .watch-one { gap: 18px; }
+  .watch-one .on-board { max-width: 340px; }
+
+  .game { gap: 14px; }
+  .act .go { max-width: none; }
+  .say { font-size: 18px; }
+  .stand { grid-template-columns: 14px 122px 1fr 60px; }
+  .list { height: auto; max-height: 320px; }
+
+  .lab { height: 100%; }
+  .labbar { padding: 8px 16px; }
+  .labbar h2 { display: none; }
+  .labbar label, .labbar .go { flex: 1; }
+  .labtabs { display: flex; flex: none; padding: 0 8px; }
+  .labtabs button { flex: 1; }
+  .split { display: block; overflow: auto; }
+  .split > * { display: none; }
+  .split .on { display: block; height: 100%; border: 0; }
+  .side { padding: 16px; }
+}
