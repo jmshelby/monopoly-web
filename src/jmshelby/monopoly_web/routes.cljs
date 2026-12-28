@@ -1,46 +1,55 @@
 (ns jmshelby.monopoly-web.routes
   (:require
    [bidi.bidi :as bidi]
+   [clojure.string :as str]
    [pushy.core :as pushy]
    [re-frame.core :as re-frame]
-   [jmshelby.monopoly-web.events :as events]))
+   [jmshelby.monopoly-web.events :as events]
+   [jmshelby.monopoly-web.scrolling :as scrolling]))
 
+;; What to show for a route. Each screen adds its own.
 (defmulti panels identity)
-(defmethod panels :default [] [:div "No panel found for this route."])
+(defmethod panels :default [_] nil)
 
-(def routes
-  (atom
-    ["/" {""              :battle-opoly
-          "setup"         :setup
-          "single-game"   :single-game
-          "bulk-sim"      :bulk-simulation
-          "player-lab"    :player-lab}]))
+(def ^:private routes
+  ["/" [[""            :home]
+        ["showdown"    :showdown]
+        ["watch"       :watch]
+        ["lab"         :lab]
+        ;; Addresses from before the redesign
+        ["setup"       :showdown]
+        ["bulk-sim"    :showdown]
+        ["single-game" :watch]
+        ["player-lab"  :lab]
+        [true          :home]]])
 
-(defn parse
-  [url]
-  (bidi/match-route @routes url))
-
-(defn url-for
-  [& args]
-  (apply bidi/path-for (into [@routes] args)))
-
-(defn dispatch
+(defn nav-item
+  "The navigation item a route belongs to, or nil for home."
   [route]
-  (let [panel (keyword (str (name (:handler route)) "-panel"))]
-    (re-frame/dispatch [::events/set-active-panel panel])))
+  (when (#{:showdown :watch :lab} route)
+    route))
 
-(defonce history
-  (pushy/pushy dispatch parse))
+(defn- parse [url]
+  (let [path (-> url
+                 (str/replace #"[?#].*" "")
+                 (str/replace #"(.)/+$" "$1"))]
+    (bidi/match-route routes path)))
 
-(defn navigate!
-  [handler]
-  (pushy/set-token! history (url-for handler)))
+(defn url-for [route]
+  (bidi/path-for routes route))
 
-(defn start!
-  []
-  (pushy/start! history))
+(defn- dispatch [{route :handler}]
+  ;; By the time the screen is drawn, the browser can be at another stop
+  (re-frame/dispatch [::events/set-active-panel route (scrolling/stop)]))
 
-(re-frame/reg-fx
-  :navigate
-  (fn [handler]
-    (navigate! handler)))
+;; Waits until it's needed, because it can only be made in a browser
+(defonce ^:private history
+  (delay (pushy/pushy dispatch parse)))
+
+(defn start! []
+  (pushy/start! @history))
+
+(defn go!
+  "Moves to the screen for a route."
+  [route]
+  (pushy/set-token! @history (url-for route)))

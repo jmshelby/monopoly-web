@@ -15,8 +15,13 @@ pom.xml.asc
 
 # Shadow-cljs build artifacts
 /resources/public/js/compiled/
+/resources/public/js/worker/
 /.shadow-cljs/
 .shadow-cljs/
+
+# Browser tests
+/test-results/
+/playwright-report/
 
 # Node modules and npm stuff
 /node_modules/

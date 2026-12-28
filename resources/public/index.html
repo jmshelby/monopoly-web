@@ -1,41 +1,19 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset='utf-8'>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <!-- Using system fonts for Fallout-inspired terminal aesthetic -->
-    <link rel="stylesheet" href="http://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.3.5/css/bootstrap.min.css">
-    <link rel="stylesheet" href="/vendor/css/material-design-iconic-font.min.css">
-    <link rel="stylesheet" href="/vendor/css/re-com.css">
-    <style>
-      html, body {
-        background-color: #0f0f23 !important;
-        color: #cccccc !important;
-        font-family: "Courier New", "Monaco", "Consolas", monospace !important;
-        font-weight: normal !important;
-        font-size: 13pt !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-      #app {
-        background-color: #0f0f23 !important;
-        color: #cccccc !important;
-        min-height: 100vh !important;
-      }
-      h1, h2, h3, h4, h5, h6 {
-        color: #00cc00 !important;
-        font-family: "Courier New", "Monaco", "Consolas", monospace !important;
-        font-weight: bold !important;
-        text-shadow: 0 0 2px #00cc00, 0 0 5px #00cc00 !important;
-      }
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#0c1a15">
     <title>Monopolyistics</title>
+    <link rel="preload" href="/fonts/jost-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/inter-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/site.css">
   </head>
   <body>
-    <noscript>
-      jmshelby.monopoly-web is a JavaScript app. Please enable JavaScript to continue.
-    </noscript>
+    <noscript>Monopolyistics plays its games in your browser. Turn on JavaScript to use it.</noscript>
     <div id="app"></div>
-    <script src="/js/compiled/app.js"></script>
+    <!-- ?v=2 because browsers can still hold the old site's script, which had no such address -->
+    <script src="/js/compiled/app.js?v=2"></script>
   </body>
 </html>

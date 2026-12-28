@@ -26,11 +26,32 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '22'
         cache: 'npm'
         
     - name: Install Node dependencies
       run: npm ci
-      
-    - name: Build ClojureScript
-      run: clojure -M -m shadow.cljs.devtools.cli compile app
+
+    - name: Run tests
+      run: npm test
+
+    - name: Build the site
+      run: npm run release
+
+    - name: Install browsers
+      run: npx playwright install --with-deps chromium webkit
+
+    - name: Run browser tests
+      run: npm run e2e
+
+    - name: Show what was on the page when browser tests failed
+      if: failure()
+      run: find test-results -name error-context.md -print -exec cat {} \;
+
+    - name: Keep the screenshots of failed browser tests
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: browser-test-results
+        path: test-results/
+        if-no-files-found: ignore

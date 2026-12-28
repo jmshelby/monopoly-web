@@ -1,0 +1,619 @@
+@font-face {
+  font-family: Jost;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/jost-latin-600-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/inter-latin-400-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/inter-latin-500-normal.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/inter-latin-600-normal.woff2) format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0c1a15;
+  --panel: #13261f;
+  --panel2: #1b332a;
+  --line: #2a463b;
+  --ink: #edf5ef;
+  --dim: #a3b9ae;
+  --mint: #cfe8d5;
+  --go: #5fd08f;
+  --warn: #f3c74f;
+  /* Players, by their color. Far enough apart for color-blind visitors too. */
+  --p0: #58aefc;
+  --p1: #f3c74f;
+  --p2: #dbccff;
+  --p3: #ff8264;
+  --p4: #7ce0d3;
+  --p5: #d94fa0;
+  --heading: Jost, Futura, sans-serif;
+  /* The height of the bars at the top and the bottom, with their lines */
+  --top: 65px;
+  --bottom: 0px;
+}
+
+/* ======= Basics ============================ */
+
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; background: var(--bg); }
+body { color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h1, h2, h3 { font-family: var(--heading); font-weight: 600; line-height: 1.1; margin: 0; overflow-wrap: break-word; }
+h1 { font-size: 34px; }
+h2 { font-size: 22px; }
+h3 { font-size: 18px; }
+p { margin: 0; }
+a { color: inherit; }
+svg { display: block; width: 100%; }
+
+button, select, input { font: inherit; color: inherit; }
+button, .button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--panel2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+button:is(:disabled, [aria-disabled=true]) { opacity: .5; cursor: default; }
+.go { background: var(--go); color: #06150d; font-weight: 600; }
+.quiet { background: none; border: 1px solid var(--line); }
+/* Not on touch screens, where it would stay after a tap */
+@media (hover: hover) {
+  :is(button, .button):not(:disabled, [aria-disabled=true], [aria-pressed=true]):hover { background: var(--line); }
+  .go:not(:disabled):hover { background: #7be0a6; }
+}
+select, input[type=number] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  font-size: 16px;
+}
+input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--go); }
+
+:is(a, button, select, summary, input, textarea):focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ======= Around every screen =============== */
+
+/* The page scrolls under the bars, which stay put. */
+#app {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  /* Beside a phone's camera, when it's on its side */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+header, nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--top);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+header {
+  padding-left: 20px;
+  /* When a phone is turned, Chrome keeps what's at the very top of the window in
+     place. This makes that the text under the bar, instead of the bar itself. */
+  clip-path: inset(.1px 0 0);
+}
+/* What's under the bar would show through that as a faint line on sharp screens */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 1px;
+  background: var(--bg);
+  pointer-events: none;
+}
+header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+  font: 600 21px var(--heading);
+  text-decoration: none;
+}
+nav { gap: 4px; padding-right: 20px; }
+nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--dim);
+  font-weight: 500;
+  text-decoration: none;
+}
+nav a:hover { color: var(--ink); }
+nav [aria-current=page] { color: var(--ink); background: var(--panel2); }
+/* In the corner, so nothing moves when a run starts or ends */
+.running { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--go); }
+/* Only for screen readers */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+main { grid-column: 1 / -1; }
+/* So the bars don't cover what the keyboard moves to */
+main :is(a, button, select, summary, input, textarea, [tabindex]) {
+  scroll-margin: calc(var(--top) + 12px) 0 calc(var(--bottom) + 12px);
+}
+main:focus { outline: none; }
+
+/* ======= Layout ============================ */
+
+.wrap { max-width: 1160px; margin: 0 auto; padding: 28px 20px 40px; }
+.col { display: grid; gap: 16px; align-content: start; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.panel { background: var(--panel); border-radius: 14px; padding: 18px; }
+.dim { color: var(--dim); }
+.sm { font-size: 14px; }
+.warn { color: var(--warn); }
+.dot { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; }
+
+/* ======= Win rates ========================= */
+
+.wins { list-style: none; margin: 0; padding: 0; }
+.win { display: grid; grid-template-columns: 120px 1fr 60px; gap: 12px; align-items: center; padding: 7px 0; }
+/* Room for larger text, with the bars still starting and ending in line */
+@supports (grid-template-columns: subgrid) {
+  .wins { display: grid; grid-template-columns: minmax(120px, max-content) 1fr minmax(60px, max-content); column-gap: 12px; }
+  .win { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+.win span { max-width: 160px; overflow-wrap: anywhere; }
+.win small { display: block; color: var(--dim); font-size: 13px; }
+.win div { position: relative; height: 26px; border-radius: 4px; background: var(--panel2); }
+.win i { display: block; height: 100%; border-radius: 4px; transition: width .3s; }
+.win em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.win b { font: 600 20px var(--heading); text-align: right; }
+
+.figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.figs b { display: block; font: 600 28px/1.1 var(--heading); }
+
+.bar { height: 10px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--go); transition: width .3s; }
+
+/* ======= Expandable sections and tabs ====== */
+
+details { padding: 0 18px; border-radius: 14px; background: var(--panel); }
+details[open] { padding-bottom: 18px; }
+summary { display: flex; align-items: center; min-height: 52px; font-weight: 500; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; margin-left: auto; color: var(--dim); font-size: 22px; }
+details[open] summary::after { content: "–"; }
+details > p:not(:last-child) { margin-bottom: 10px; }
+dl { display: grid; gap: 8px; margin: 0; }
+/* A value goes under its label if there's no room beside it */
+dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+dt { flex: 1 1 0; min-width: min(9em, 100%); color: var(--dim); }
+dd { margin: 0 0 0 auto; text-align: right; text-wrap: balance; font-variant-numeric: tabular-nums; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs button { padding: 0 12px; border-radius: 0; background: none; color: var(--dim); }
+.tabs [aria-selected=true] { color: var(--ink); box-shadow: inset 0 -3px var(--go); }
+
+/* ======= Home ============================== */
+
+.home { display: grid; gap: 44px; }
+.home h2 { font-size: 26px; }
+.hero { display: grid; grid-template-columns: 1fr minmax(0, 480px); gap: 48px; align-items: center; }
+.hero h1 { font-size: 48px; line-height: 1.05; }
+.hero .panel { display: grid; gap: 10px; }
+.hero .panel h2 { font-size: 22px; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 14px; }
+.how h3 { margin-bottom: 6px; }
+.watch-one { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 32px; align-items: center; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.key li { display: flex; align-items: center; gap: 6px; }
+.folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
+.folk .panel { padding: 14px; }
+.folk .sm + .sm { margin-top: 6px; }
+.home > .row > div { flex: 1 1 260px; }
+
+/* ======= Board ============================= */
+
+.board { font-family: var(--heading); }
+/* Holds the board and whatever is written in the middle of it. */
+.on-board { position: relative; color: #17342a; font-family: var(--heading); font-weight: 600; text-align: center; }
+.turn { position: absolute; inset: 0; display: grid; align-content: center; font-size: 22px; line-height: 1.2; }
+.turn small { font-size: 14px; }
+/* Moves up when something is written below it, such as .say */
+.turn:not(:last-child) { bottom: 58%; align-content: end; }
+
+/* ======= Setting up players ================ */
+
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.seats.line { grid-template-columns: minmax(0, 640px); }
+.seat {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 2fr) minmax(0, 3fr) 44px;
+  gap: 4px 12px;
+  align-items: center;
+  align-content: start;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+.about { grid-column: 2 / 5; display: grid; padding-left: 8px; }
+/* What's wrong with a name takes the place of the text about the strategy, so nothing moves */
+.about > p { grid-area: 1 / 1; }
+.about > .warn + p { visibility: hidden; }
+.seat .x { padding: 0; background: none; color: var(--dim); }
+.nm {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  font: 600 18px var(--heading);
+}
+.pos { grid-column: 2 / 3; padding-left: 8px; color: var(--dim); font: 600 16px var(--heading); }
+.ord { grid-column: 3 / 5; justify-self: end; display: flex; gap: 4px; margin-right: 4px; }
+.ord button { width: 44px; padding: 0; }
+.ord button:disabled { opacity: .35; }
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(2.6em, 1fr)); gap: 6px; max-width: 420px; }
+.chips button { padding: 0; }
+.chips [aria-pressed=true] { background: var(--mint); color: var(--bg); }
+.act {
+  position: sticky;
+  bottom: var(--bottom);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+.act .go { flex: 1; max-width: 320px; }
+
+/* ======= Showdown ========================== */
+
+.how-many { display: grid; gap: 8px; }
+.how-many h2 { font-size: 18px; }
+h1:focus { outline: none; }
+/* So what's at the bottom doesn't cover what the keyboard moves to either */
+main :has(> .act) > :not(.act) :is(button, select, input) { scroll-margin-bottom: calc(var(--bottom) + 112px); }
+.seat :is(.setting, .sw) { grid-column: 2 / 5; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 0 0 8px; }
+.setting span { flex: 1; }
+.setting :is(input, select) { flex: none; width: 130px; }
+.seat .sw { justify-content: space-between; color: inherit; font-size: 16px; font-weight: 400; }
+.results { gap: 20px; }
+.results :is(h1, h2) { text-wrap: balance; }
+.top h1 { flex: 1 1 260px; overflow-wrap: anywhere; }
+.results .panel.row p { flex: 1 1 220px; }
+/* As high as the highest text it can have. Those are there, but can't be seen. */
+.steady { display: grid; }
+.steady > * { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.steady > i::after { content: attr(data-text); visibility: hidden; font-style: normal; }
+h2.steady { margin-bottom: 8px; }
+/* A number can get a few more digits without its label breaking elsewhere */
+.changing dd { min-width: min(7.9em, 100%); }
+.wins ~ p { margin-top: 8px; }
+
+/* There's no room for a long name beside its strategy. That's so for short ones
+   too, or a card would change shape, and move what's under it, with its name. */
+@media (max-width: 960px) {
+  .nm { grid-column: 2 / 4; }
+  .seat > select { grid-area: 2 / 2 / 3 / 5; }
+}
+
+/* ======= Watching a game =================== */
+
+.wrap { position: relative; }
+
+/* The board leaves room for the buttons under it, in windows that aren't high. */
+.game { display: grid; grid-template-columns: minmax(0, clamp(340px, 100vh - 210px, 560px)) 1fr; gap: 28px; }
+.table { display: grid; gap: 6px; align-content: start; position: relative; }
+.game .on-board { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.on-board:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.game :is(.turn, .say) { pointer-events: none; }
+.game .turn { font-size: 34px; }
+.turn small .dot { margin-right: 6px; border: 2px solid; vertical-align: -1px; }
+.game .turn small { font-size: 22px; }
+
+.say { position: absolute; inset: 44% 17% 14%; overflow: hidden; font-size: 24px; line-height: 1.2; text-wrap: balance; }
+/* The longest trades don't fit, but they're in the log */
+.say.long {
+  left: 13%;
+  right: 13%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  font-size: 19px;
+}
+/* Leaves room for the heat map's key */
+.say.short { bottom: 27%; }
+.say.long.short { -webkit-line-clamp: 5; }
+.say.end { font-size: 28px; animation: pop .5s; }
+.say.end.long { font-size: 20px; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); } }
+
+.waiting .say { font: 400 16px/1.4 Inter, system-ui, sans-serif; }
+.waiting .bar { margin-top: 18px; background: #9cc4a8; }
+.waiting .bar i { width: 30%; background: #17342a; animation: busy 1s ease-in-out infinite alternate; }
+@keyframes busy { to { transform: translateX(234%); } }
+@media (prefers-reduced-motion: reduce) { .waiting .bar { display: none; } }
+
+/* Tokens move to their next square, unless there's no time for it */
+.gliding circle { transition: cx .25s, cy .25s; }
+
+.picked { position: absolute; border: 3px solid var(--bg); box-shadow: inset 0 0 0 2px #fff; pointer-events: none; }
+.card {
+  position: absolute;
+  display: grid;
+  width: max-content;
+  max-width: 62%;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .4);
+  color: var(--ink);
+  font: 14px/1.45 Inter, system-ui, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.card b { font: 600 17px/1.3 var(--heading); }
+.card span::first-letter { text-transform: uppercase; }
+
+/* So the buttons beside it don't move when it changes from Play to Pause */
+#watch-play { min-width: 84px; }
+.sw {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 0 4px;
+  background: none;
+  color: var(--dim);
+  font-size: 14px;
+}
+.sw i { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--line); }
+.sw i::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.sw[aria-checked=true] i { background: var(--go); }
+.sw[aria-checked=true] i::after { left: 19px; }
+
+.game h2 { font-size: 18px; margin-bottom: 6px; }
+.standings { margin: 0; padding: 0; list-style: none; }
+.stand { display: grid; grid-template-columns: 14px 140px 1fr 7.5ch; gap: 4px 10px; align-items: center; padding: 6px 0; }
+.stand small { margin-left: 6px; color: var(--dim); font-size: 13px; }
+.stand span { overflow-wrap: anywhere; }
+.stand i:not(.dot) { display: block; height: 12px; border-radius: 3px; }
+.stand span:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.out { opacity: .5; }
+
+.chart { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 26px; color: var(--dim); font-size: 13px; }
+.plot { position: relative; flex: 0 0 100%; height: 150px; }
+.plot span { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--line); line-height: 1.3; }
+/* The lines start next to the amounts */
+.plot svg { position: absolute; left: 46px; width: calc(100% - 46px); height: 100%; overflow: visible; }
+.plot + span { margin-left: 46px; }
+
+.details { position: relative; }
+.list { height: 230px; overflow: auto; }
+.list:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+/* What's out of sight takes no time, which matters in a long log. A list has up to 50 entries. */
+.list ul { margin: 0; padding: 0; list-style: none; content-visibility: auto; contain-intrinsic-height: auto 2200px; }
+.list > p { padding: 14px 6px; }
+.list button {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 6px;
+  border-radius: 6px;
+  background: none;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.list button:hover, .list .now { background: var(--panel2); }
+.list button:focus-visible { outline-offset: -3px; }
+.list span:first-child { color: var(--dim); font-variant-numeric: tabular-nums; }
+.list.numbers { height: auto; padding: 14px 6px 0; }
+.numbers h3 { margin-bottom: 8px; }
+.numbers section { padding-bottom: 20px; font-size: 15px; }
+/* Over the entries, so that they stay where they are */
+.latest { position: absolute; top: 53px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 14px rgb(0 0 0 / .5); }
+
+/* Where the board is small */
+@media (max-width: 960px), (max-height: 680px) {
+  .game .turn { font-size: 24px; }
+  .game .turn small { font-size: 17px; }
+  .say { font-size: 18px; }
+  .say.long { font-size: 15px; }
+  .say.end { font-size: 21px; }
+  .say.end.long { font-size: 16px; }
+  .waiting .say { font-size: 14px; }
+}
+@media (max-width: 960px) {
+  .game { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+}
+
+/* ======= Lab =============================== */
+
+/* Fills the window, and scrolls inside. That keeps Run in view. */
+.lab {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--top) - var(--bottom));
+  height: calc(100dvh - var(--top) - var(--bottom));
+  min-height: 340px;
+}
+.labbar { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.labbar h1 { flex: 1; font-size: 22px; }
+.labbar label { display: flex; align-items: center; gap: 8px; }
+.labbar input { width: 92px; }
+/* Doesn't move the rest when it changes to Running */
+.labbar .go { min-width: 104px; }
+.labtabs { display: none; }
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; }
+.code { display: flex; flex-direction: column; min-height: 0; }
+.code .row { flex: none; padding: 10px 20px; border-top: 1px solid var(--line); }
+.code .row p { flex: 1 1 260px; }
+.editor { flex: 1; min-height: 0; }
+.editor .cm-editor { height: 100%; font-size: 14px; }
+.editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.6; }
+.split .editor :is(.cm-editor, .cm-gutters) { background: #081310; }
+.editor .cm-focused { outline: 3px solid var(--mint); outline-offset: -3px; }
+.side { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-left: 1px solid var(--line); }
+.side h2:focus { outline: none; }
+.side .seats { grid-template-columns: minmax(0, 1fr); }
+.opponents { margin-bottom: 28px; }
+/* Opponents can't be removed, so the room for that button goes to what's before it */
+@media (min-width: 961px) { .side .seat > select { grid-column: 3 / 5; } }
+@media (max-width: 960px) { .side .nm { grid-column: 2 / 5; } }
+.side .panel p { margin-top: 4px; }
+
+/* ======= Between a phone and a desktop ===== */
+
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr 1fr; gap: 32px; }
+  .hero h1 { font-size: 36px; }
+}
+
+/* ======= Phones ============================ */
+
+/* The navigation moves to the bottom, above the line that iPhones have there. */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 760px) and (orientation: portrait) {
+  :root {
+    --top: 55px;
+    --bottom: calc(53px + env(safe-area-inset-bottom));
+  }
+  #app { display: flex; flex-direction: column; }
+  header { padding: 0 16px; }
+  main { flex: 1 0 auto; }
+  nav {
+    order: 1;
+    top: auto;
+    bottom: 0;
+    display: grid;
+    /* Even, unless larger text needs more room for one of them */
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
+    gap: 0;
+    height: var(--bottom);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+    background: var(--panel);
+  }
+  nav a { padding: 0 4px; line-height: 1.2; }
+  .act { padding-bottom: 12px; }
+}
+
+@media (max-width: 760px) {
+  h1 { font-size: 28px; }
+  .wrap { padding: 16px 16px 24px; }
+  .win { grid-template-columns: 84px 1fr 56px; }
+  @supports (grid-template-columns: subgrid) {
+    .wins { grid-template-columns: minmax(84px, max-content) 1fr minmax(56px, max-content); }
+    .win { grid-template-columns: subgrid; }
+  }
+  .win span { max-width: 120px; }
+  .figs { grid-template-columns: 1fr 1fr; }
+
+  .home { gap: 40px; }
+  .hero, .how, .folk, .seats, .game { grid-template-columns: minmax(0, 1fr); }
+  .hero { gap: 20px; }
+  .how { gap: 18px; }
+
+  .game { gap: 14px; }
+  .act .go { flex-basis: 100%; max-width: none; }
+  .act p { order: -1; }
+  .stand { grid-template-columns: 14px 122px 1fr 7.5ch; }
+  .list { height: 320px; }
+
+  .labbar { flex-wrap: wrap; padding: 8px 16px; }
+  /* Only for screen readers */
+  .labbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .labbar p { order: 1; flex: 1 0 100%; }
+  /* With larger text, they go under each other, and the tabs scroll sideways */
+  .labbar label { flex: 1 0 auto; }
+  .labbar .go { flex: 1 0 9em; }
+  .labtabs { display: flex; flex: none; padding: 0 8px; overflow-x: auto; }
+  .labtabs button { flex: 1 0 auto; outline-offset: -3px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .lab :is(.side, [role=tabpanel]):not(.on) { display: none; }
+  .side { padding: 16px; border: 0; }
+  .opponents { margin: 0; }
+  .code .row { padding: 8px 16px; }
+  /* Or iPhones zoom in on it */
+  .editor .cm-editor { font-size: 16px; }
+}
+
+/* Larger text can need more room than there is. Then the bars scroll sideways, and not the page. */
+@media (max-width: 349px) {
+  header, nav { overflow-x: auto; }
+}
+
+/* Wider than this, the board is better beside its text than filling the window. */
+@media (max-width: 560px) {
+  .watch-one { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+}
+
+/* ======= Short windows ===================== */
+
+/* Such as a phone on its side. There's no room for bars that stay put. */
+@media (max-height: 500px) and (orientation: landscape) {
+  header, nav { position: static; }
+}
+@media (max-height: 500px) {
+  .act { position: static; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 440px) {
+  /* Both bars together */
+  :root { --top: 92px; }
+  #app { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+  header { height: 44px; border: 0; }
+  nav { height: 48px; padding: 0 4px; }
+}
+
+/* ======= Forced colors ===================== */
+
+/* The visitor's own few colors replace the site's, and hide what is only a color. */
+@media (forced-colors: active) {
+  :is(.dot, .win, .bar, .stand, .sw) :is(i, em), .dot, .running, .win div, .bar, .on-board { forced-color-adjust: none; }
+  button, .button { border: 1px solid; }
+  :is(a, button, select, summary, input, textarea):focus-visible { outline-color: CanvasText; }
+  .go, nav [aria-current=page], [aria-pressed=true], [role=tab][aria-selected=true] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+}

@@ -1,123 +1,107 @@
 (ns jmshelby.monopoly-web.subs
   (:require
-   [re-frame.core :as re-frame]))
+   [re-frame.core :as re-frame]
+   [jmshelby.monopoly-web.events :as events]
+   [jmshelby.monopoly-web.game.results :as results]
+   [jmshelby.monopoly-web.table :as table]))
 
 (re-frame/reg-sub
  ::active-panel
  (fn [db _]
    (:active-panel db)))
 
-;; Game setup subscriptions
 (re-frame/reg-sub
- ::game-mode
+ ::stop
  (fn [db _]
-   (get-in db [:game-setup :mode])))
+   (:stop db)))
+
+;; ======= The table ===========================
 
 (re-frame/reg-sub
- ::players
+ ::table
  (fn [db _]
-   (get-in db [:game-setup :players])))
-
-;; Single game subscriptions
-(re-frame/reg-sub
- ::single-game-state
- (fn [db _]
-   (get-in db [:single-game :state])))
+   (:table db)))
 
 (re-frame/reg-sub
- ::single-game-running?
+ ::name-drafts
  (fn [db _]
-   (get-in db [:single-game :running?])))
+   (:name-drafts db)))
+
+(defn- name-errors [table drafts]
+  (into {} (for [[id text] drafts
+                 :let [error (table/name-error table id text)]
+                 :when error]
+             [id error])))
 
 (re-frame/reg-sub
- ::game-log
- (fn [db _]
-   (get-in db [:single-game :log])))
-
-;; Bulk simulation subscriptions
-(re-frame/reg-sub
- ::bulk-sim-running?
- (fn [db _]
-   (get-in db [:bulk-simulation :running?])))
+ ::name-errors
+ :<- [::table]
+ :<- [::name-drafts]
+ (fn [[table drafts] _]
+   (name-errors table drafts)))
 
 (re-frame/reg-sub
- ::bulk-sim-progress
+ ::can-run?
+ :<- [::name-errors]
+ (fn [errors _]
+   (empty? errors)))
+
+;; ======= Runs ================================
+
+;; The route of the screen that has a run going, or nil
+(re-frame/reg-sub
+ ::running
  (fn [db _]
-   (get-in db [:bulk-simulation :progress])))
+   (get-in db [:run :owner])))
+
+(defn- report [{:keys [status stats results players]} _]
+  (results/report stats results players {:running? (= :running status)}))
+
+;; ======= Showdown ============================
 
 (re-frame/reg-sub
- ::bulk-sim-total
+ ::showdown
  (fn [db _]
-   (get-in db [:bulk-simulation :total-games])))
+   (:showdown db)))
 
 (re-frame/reg-sub
- ::bulk-sim-results
- (fn [db _]
-   (get-in db [:bulk-simulation :results])))
+ ::showdown-report
+ :<- [::showdown]
+ report)
+
+;; ======= Watch ===============================
 
 (re-frame/reg-sub
- ::bulk-sim-stats
+ ::watch
  (fn [db _]
-   (get-in db [:bulk-simulation :stats])))
+   (:watch db)))
 
 (re-frame/reg-sub
- ::bulk-sim-config
- (fn [db _]
-   (get-in db [:bulk-simulation :config])))
+ ::recording
+ :<- [::watch]
+ (fn [watch _]
+   (:data watch)))
 
 (re-frame/reg-sub
- ::bulk-sim-config-games
- (fn [db _]
-   (get-in db [:bulk-simulation :config :games])))
+ ::big-moments
+ :<- [::recording]
+ (fn [recording _]
+   (filterv :moment (:log recording))))
 
-;; UI state subscriptions
-(re-frame/reg-sub
- ::loading?
- (fn [db _]
-   (:loading? db)))
+;; ======= Lab =================================
 
 (re-frame/reg-sub
- ::error-message
+ ::lab
  (fn [db _]
-   (:error-message db)))
-
-;; Player Lab subscriptions
-(re-frame/reg-sub
- ::player-lab-code
- (fn [db _]
-   (get-in db [:player-lab :code])))
+   (:lab db)))
 
 (re-frame/reg-sub
- ::player-lab-running?
- (fn [db _]
-   (get-in db [:player-lab :running?])))
+ ::opponent-errors
+ :<- [::lab]
+ (fn [{:keys [opponents name-drafts]} _]
+   (name-errors (into [events/you] opponents) name-drafts)))
 
 (re-frame/reg-sub
- ::player-lab-progress
- (fn [db _]
-   (get-in db [:player-lab :progress])))
-
-(re-frame/reg-sub
- ::player-lab-total
- (fn [db _]
-   (get-in db [:player-lab :total-games])))
-
-(re-frame/reg-sub
- ::player-lab-results
- (fn [db _]
-   (get-in db [:player-lab :results])))
-
-(re-frame/reg-sub
- ::player-lab-stats
- (fn [db _]
-   (get-in db [:player-lab :stats])))
-
-(re-frame/reg-sub
- ::player-lab-num-games
- (fn [db _]
-   (get-in db [:player-lab :num-games])))
-
-(re-frame/reg-sub
- ::lab-opponents
- (fn [db _]
-   (get-in db [:player-lab :opponents])))
+ ::lab-report
+ :<- [::lab]
+ report)
