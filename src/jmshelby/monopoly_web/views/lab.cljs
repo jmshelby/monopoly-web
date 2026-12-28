@@ -12,7 +12,7 @@
    [jmshelby.monopoly-web.subs :as subs]
    [jmshelby.monopoly-web.views.parts :as parts]
    [jmshelby.monopoly-web.views.setup :as setup]
-   ["@codemirror/commands" :refer [history historyKeymap]]
+   ["@codemirror/commands" :refer [history historyKeymap selectAll]]
    ["@codemirror/language" :refer [bracketMatching foldGutter foldKeymap]]
    ["@codemirror/state" :refer [EditorState]]
    ["@codemirror/theme-one-dark" :refer [oneDark]]
@@ -54,6 +54,8 @@
                         (bracketMatching)
                         (foldGutter)
                         clojure-mode/default-extensions
+                        ;; Browsers can leave out the lines that aren't drawn
+                        (.of keymap #js [#js {:key "Mod-a" :run selectAll}])
                         (.of keymap historyKeymap)
                         (.of keymap foldKeymap)
                         (.of (.-updateListener EditorView) save-soon!)

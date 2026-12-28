@@ -1492,10 +1492,11 @@ const editor = page => page.getByRole('textbox', {name: 'Player code'})
 const gamesBox = page => page.getByLabel('Games', {exact: true})
 const labTitle = page => page.locator('#lab-title')
 
-// The editor takes Safari on a touch screen for an iPhone, whatever it runs on
-const pressWithCommand = (page, key) => {
-  const safari = page.context().browser().browserType().name() === 'webkit'
-  return page.keyboard.press(`${safari ? 'Meta' : 'ControlOrMeta'}+${key}`)
+// Goes by the same things as the editor, which takes Safari on a touch screen for an iPhone
+const pressWithCommand = async (page, key) => {
+  const apple = await page.evaluate(() => /Mac/.test(navigator.platform) ||
+    /Apple Computer/.test(navigator.vendor) && (/Mobile\/\w+/.test(navigator.userAgent) || navigator.maxTouchPoints > 2))
+  await page.keyboard.press(`${apple ? 'Meta' : 'Control'}+${key}`)
 }
 
 // Like a paste, which the editor takes as it is
@@ -1589,6 +1590,16 @@ test('code in the Lab is kept, until the visitor wants the starter player back',
   await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
   await page.reload()
   await expect(editor(page)).toHaveText(/^\(ns my-custom-player/)
+})
+
+test('selecting all of the code takes the lines out of sight too', async ({page}) => {
+  await page.goto('/lab')
+  await editor(page).focus()
+  // Left to itself, Chrome selects only what's drawn if something is selected already
+  await page.keyboard.press('Shift+ArrowRight')
+  await pressWithCommand(page, 'a')
+  await page.keyboard.type('one')
+  await expect(editor(page)).toHaveText('one')
 })
 
 test('code in the Lab is kept when a phone ends the page', async ({page}) => {
