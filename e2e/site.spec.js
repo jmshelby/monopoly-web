@@ -84,9 +84,10 @@ test('the board on home says who is who', async ({page}) => {
 })
 
 test('home leads to a single game and to the Lab', async ({page}) => {
+  // Watch a game goes last, as it starts one. Safari logs an error if the page is left while that loads.
   for (const [name, address] of [['Watch one game', '/watch'],
-                                 ['Watch a game', '/watch'],
-                                 ['Open the Player Lab', '/lab']]) {
+                                 ['Open the Player Lab', '/lab'],
+                                 ['Watch a game', '/watch']]) {
     await page.goto('/')
     await page.getByRole('link', {name}).click()
     await expect(page).toHaveURL(address)

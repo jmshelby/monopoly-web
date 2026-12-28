@@ -44,6 +44,10 @@ jobs:
     - name: Run browser tests
       run: npm run e2e
 
+    - name: Show what was on the page when browser tests failed
+      if: failure()
+      run: find test-results -name error-context.md -print -exec cat {} \;
+
     - name: Keep the screenshots of failed browser tests
       if: failure()
       uses: actions/upload-artifact@v4
