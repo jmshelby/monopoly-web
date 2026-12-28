@@ -109,11 +109,13 @@
         (when-let [square @picked]
           [square-card square options])]])))
 
-(defn- game-board [{:keys [players data frame heat?]} now said last?]
+(defn- game-board [{:keys [players data frame playing? fast? heat?]} now said last?]
   [pressable-board
    {:players players
     :frame   now
     :turn    (inc frame)
+    ;; At fast speed there's no time for it
+    :route   (when (and playing? (not fast?)) (recording/route data frame))
     :heat    (when heat? (recording/landings (:moves data) (:tx now)))}
    ;; The board's description and the text for screen readers say these too
    [:p.turn {:aria-hidden true}
@@ -294,13 +296,13 @@
 
 ;; ======= Screens =============================
 
-(defn- game-screen [{:keys [players data frame playing? fast?] :as watch}]
+(defn- game-screen [{:keys [players data frame playing?] :as watch}]
   (let [now        (when data (recording/board-at data frame))
         last-frame (dec (count (:frames data)))
         last?      (= frame last-frame)
         said       (when data (if last? (ending data) (happening data frame)))]
     [:div.game
-     [:div.table {:class (when (and playing? (not fast?)) "gliding")}
+     [:div.table
       (if data
         [game-board watch now said last?]
         [waiting-board])

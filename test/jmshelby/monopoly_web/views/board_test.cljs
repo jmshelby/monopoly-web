@@ -175,6 +175,44 @@
               :when (not= a b)]
         (is (<= (* 2 r) (js/Math.hypot (- ax bx) (- ay by))) "tokens cover each other")))))
 
+(defn- walked
+  "The points a token goes through, from its keyframes and where it's drawn."
+  [route seat total heat]
+  (let [[cx cy r] (nth (spots {:heat    heat
+                               :players (vec (take total players))
+                               :frame   {:cells (vec (repeat total (peek route))) :out #{} :owners {}}})
+                       seat)]
+    (for [{:keys [transform]} (board/walk-keyframes route seat total (some? heat))
+          :let [[dx dy] (map js/parseFloat (re-seq #"-?[\d.]+(?:e-?\d+)?" transform))]]
+      [(+ cx dx) (+ cy dy) r])))
+
+(deftest tokens-walk-over-every-square
+  (doseq [route [[0 1 2 3 4 5] [8 9 10 11 12] [28 29 30 31] [38 39 0 1] [7 6 5 4]]
+          total [2 4 6]
+          seat  [0 (dec total)]
+          heat  [nil (vec (repeat 40 3))]
+          :let  [points (walked route seat total heat)]]
+    (is (= (count route) (count points)))
+    (is (every? true? (map #(inside? %1 (board/square-box %2)) points route)) (str route))))
+
+(deftest tokens-walk-at-an-even-speed
+  (let [route     [8 9 10 11 12]
+        keyframes (board/walk-keyframes route 0 4 false)
+        offsets   (map :offset keyframes)
+        lengths   (map (fn [[ax ay] [bx by]] (js/Math.hypot (- bx ax) (- by ay)))
+                       (walked route 0 4 nil) (rest (walked route 0 4 nil)))
+        speeds    (map / lengths (map - (rest offsets) offsets))]
+    (is (= [0 1] [(first offsets) (last offsets)]))
+    (is (apply < offsets))
+    (is (every? #(< (abs (- % (first speeds))) 0.001) speeds))
+    (testing "and end up where they're drawn"
+      (is (= "translate(0px, 0px)" (:transform (last keyframes)))))))
+
+(deftest nobody-walks-without-going-anywhere
+  (is (nil? (board/walk-keyframes nil 0 4 false)))
+  (testing "such as when a visitor is sent to jail"
+    (is (nil? (board/walk-keyframes [10 10] 0 4 false)))))
+
 ;; Half as wide as each word is, and how far it reaches above and below its
 ;; middle, as a share of its size. Measured in the board's font.
 (def ^:private word-shapes

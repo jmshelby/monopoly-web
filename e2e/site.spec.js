@@ -1103,6 +1103,51 @@ test('a game plays by itself, and pauses', async ({page}) => {
   expect(await turn(page)).toBe(left)
 })
 
+// Follows the tokens for some time. Tells how many walks there were, and which
+// tokens were in the middle of the board without being on their way to jail.
+const followTokens = (page, ms) => page.evaluate(ms => new Promise(done => {
+  const walks = new Set()
+  const astray = []
+  const end = performance.now() + ms
+  const look = () => {
+    const board = document.querySelector('.game .board')
+    const {left, top, width} = board.getBoundingClientRect()
+    for (const walk of document.getAnimations()) if (board.contains(walk.effect.target)) walks.add(walk)
+    for (const token of board.querySelectorAll('circle')) {
+      const box = token.getBoundingClientRect()
+      const [x, y] = [box.left + box.width / 2 - left, box.top + box.height / 2 - top].map(n => n * 700 / width)
+      const inMiddle = [x, y].every(n => n > 82 && n < 618)
+      if (inMiddle && !token.parentNode.querySelector('path')) astray.push([Math.round(x), Math.round(y)])
+    }
+    if (performance.now() < end) requestAnimationFrame(look)
+    else done({walks: walks.size, astray})
+  }
+  look()
+}), ms)
+
+test('tokens go around the board, and not across it', async ({page}) => {
+  await startGame(page)
+  const {walks, astray} = await followTokens(page, 8000)
+  await expect(button(page, 'Pause')).toBeVisible()
+  expect(walks).toBeGreaterThan(8)
+  expect(astray).toEqual([])
+})
+
+test('tokens only walk when there is time for it', async ({page}) => {
+  await startGame(page)
+  await button(page, 'Normal speed').click()
+  await page.waitForTimeout(500)
+  expect((await followTokens(page, 1500)).walks).toBe(0)
+  await seek(page, 5)
+  await seek(page, 6)
+  expect((await followTokens(page, 200)).walks).toBe(0)
+  await page.emulateMedia({reducedMotion: 'reduce'})
+  await button(page, 'Fast speed').click()
+  await button(page, 'Play').click()
+  expect((await followTokens(page, 1500)).walks).toBe(0)
+  await expect(button(page, 'Pause')).toBeVisible()
+})
+
 test('everything follows the slider', async ({page}) => {
   await startGame(page)
   await openTab(page, 'Full log')

@@ -141,6 +141,40 @@
             moves)
     (vec counts)))
 
+(def ^:private jail
+  (first (keep-indexed (fn [cell {:keys [type]}] (when (= :jail type) cell))
+                       (:cells defs/board))))
+
+(defn- walk
+  "The squares someone touches on the way from one to another, without the
+  first. Only the card Go Back 3 Spaces goes backwards. It looks like going
+  37 forwards, which no roll and no other card does."
+  [from to]
+  (let [cells    (count (:cells defs/board))
+        distance (mod (- to from) cells)
+        [n step] (if (= (- cells 3) distance) [3 dec] [distance inc])]
+    (take n (rest (iterate #(mod (step %) cells) from)))))
+
+(defn route
+  "Every square the player touches in the turn of the frame at an index, from
+  where they start, or nil if they don't move. Whoever is sent to jail goes
+  there directly."
+  [{:keys [frames moves]} index]
+  (when (pos? index)
+    (let [before                     (nth frames (dec index))
+          {:keys [tx player] :as now} (nth frames index)
+          stops                      (->> moves
+                                          (drop-while #(<= (first %) (:tx before)))
+                                          (take-while #(<= (first %) tx))
+                                          (mapv second))
+          sent?                      (and (= jail (peek stops)) (contains? (:jail now) player))
+          start                      (nth (:cells before) player)]
+      (when (seq stops)
+        (cond-> (reduce (fn [squares stop] (into squares (walk (peek squares) stop)))
+                        [start]
+                        (if sent? (pop stops) stops))
+          sent? (conj jail))))))
+
 (defn frame-at-tx
   "The index of the first frame that shows a transaction."
   [frames tx]
