@@ -20,6 +20,9 @@
 ;; The stop that's on screen. The browser can be further already.
 (defonce ^:private shown (atom nil))
 
+;; Where the screen opened, until its fonts are there or the visitor moves on
+(defonce ^:private opened-at (atom nil))
+
 (defn stop
   "The id of the stop in its history that the browser is at. A new one gets its
   id here."
@@ -38,7 +41,14 @@
   "Scrolls to where this stop should open. Its screen has just been put up."
   [stop]
   (reset! shown stop)
-  (go-to! (get @positions stop 0)))
+  (go-to! (reset! opened-at (get @positions stop 0)))
+  ;; After loading the page, its fonts can come later and move the text
+  (.then js/document.fonts.ready
+         (fn []
+           (when (= stop @shown)
+             (when (some-> @opened-at pos?)
+               (go-to! @opened-at))
+             (reset! opened-at nil)))))
 
 (defn- save!
   "Keeps the positions for when the page is loaded again."
@@ -50,6 +60,8 @@
 
 (defn start! []
   (set! js/history.scrollRestoration "manual")
+  (doseq [event ["wheel" "touchstart" "pointerdown" "keydown"]]
+    (js/window.addEventListener event #(reset! opened-at nil) #js {:capture true :passive true}))
   (js/window.addEventListener "pagehide" save!)
   ;; The last that's heard from a page in the background if the browser ends it
   (js/document.addEventListener "visibilitychange" #(when (= "hidden" js/document.visibilityState) (save!))))

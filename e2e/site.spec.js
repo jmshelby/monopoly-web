@@ -218,6 +218,50 @@ test('a page that is killed without warning opens where the visitor was', async 
   await expect.poll(() => scrolled(page)).toBe(700)
 })
 
+test('loading a page again keeps the place when its fonts come later', async ({page}) => {
+  // Something wider until then, so the text above takes up more room
+  await page.route('**/css/site.css', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/(Inter|Jost),[^;]*;/g, '$1, monospace;')
+    await route.fulfill({response, body})
+  })
+  let sendFonts
+  const hold = () => new Promise(send => sendFonts = send)
+  let held = Promise.resolve()
+  await page.route('**/fonts/*', async route => {
+    await held
+    await route.continue()
+  })
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight)
+  const reload = async () => {
+    held = hold()
+    await page.reload({waitUntil: 'commit'})
+    await expect(homeHeading(page)).toBeVisible()
+    await expect.poll(() => scrolled(page)).toBe(700)
+    return height()
+  }
+
+  await page.setViewportSize({width: page.viewportSize().width, height: 520})
+  await page.goto('/')
+  await expect(homeHeading(page)).toBeVisible()
+  await page.evaluate(() => document.fonts.ready.then(() => {}))
+  await scrollTo(page, 700)
+
+  const early = await reload()
+  sendFonts()
+  await expect.poll(height).not.toBe(early)
+  await expect.poll(() => scrolled(page)).toBe(700)
+
+  // But someone who has gone on reading isn't pulled back
+  await reload()
+  await page.evaluate(() => window.dispatchEvent(new Event('wheel')))
+  await scrollTo(page, 1200)
+  sendFonts()
+  await expect.poll(height).not.toBe(early)
+  await page.evaluate(() => document.fonts.ready.then(() => {}))
+  expect(await scrolled(page)).toBeGreaterThan(900)
+})
+
 test('turning a phone or resizing a window keeps the place on the screen', async ({page, isMobile, browserName}) => {
   const resize = async (width, height) => {
     await page.setViewportSize({width, height})
